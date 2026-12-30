@@ -1,11 +1,21 @@
 [package]
 name = "ublx-web"
-version = "0.1.0"
-edition = "2024"
-rust-version = "1.95"
-publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
 description = "Leptos catalog UI for `ublx serve` (WASM CSR; host embeds dist/ via feature `ui`)."
-license = "MIT or Apache-2.0"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/ublx-web"
+readme = "README.md"
+keywords = ["leptos", "wasm", "ublx", "catalog"]
+categories = ["wasm", "gui", "visualization"]
+
+[package.metadata.docs.rs]
+default-target = "wasm32-unknown-unknown"
+targets = ["wasm32-unknown-unknown"]
 
 [lib]
 crate-type = ["cdylib", "rlib"]

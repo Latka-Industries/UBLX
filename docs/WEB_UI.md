@@ -62,7 +62,7 @@ Rules:
 - `--features ui` implies `serve` and enables embedded assets (`StaticMount::Embedded` — [`web_embed.rs`](../src/cli/serve/web_embed.rs)).
 - `UBLX_WEB_DIST` overrides to `StaticMount::Dir` for the `mise run web` rebuild loop (no host recompile).
 - Do **not** hide API-only serve behind `ui` alone — use `--features serve` without `ui`.
-- Workspace crate **`crates/ublx-web/`** is WASM CSR only (`publish = false`). It is **not** a crates.io dependency of `ublx`. Host embedding lives in `ublx` via rust-embed of **`assets/web-ui/`** (synced from `crates/ublx-web/dist/` by `build.sh`).
+- Workspace crate **`crates/ublx-web/`** is WASM CSR only. `ublx` does **not** Cargo-depend on it. Host embedding lives in `ublx` via rust-embed of **`assets/web-ui/`** (synced from `crates/ublx-web/dist/` by `build.sh`).
 - `cargo install ublx` → TUI + query/doctor. `cargo install ublx --features serve` → + API. `cargo install ublx --features ui` → + SPA. Homebrew / source `build.sh` also produce Embedded builds.
 
 ### Build story

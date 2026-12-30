@@ -1,7 +1,7 @@
 //! Host-only: pack `assets/web-ui/` for panza `StaticMount::Embedded`.
 //!
 //! Lives in `ublx` (not `ublx-web`) so crates.io can publish without a path-only
-//! workspace dependency. `ublx-web` stays `publish = false` (WASM CSR only).
+//! workspace dependency. `ublx` does not Cargo-depend on `ublx-web` (WASM CSR).
 //! `./crates/ublx-web/build.sh` writes `crates/ublx-web/dist/` then syncs here so
 //! the published crate tarball includes the SPA for `cargo install --features ui`.
 
