@@ -95,10 +95,42 @@ jobs:
       - uses: rust-lang/crates-io-auth-action@v1
         id: auth
 
-      # Workspace path dep: crates.io must have a matching ublx-catalog before ublx
-      # can verify (`ublx-catalog = { path, version }` resolves the published crate).
+      # Workspace path deps: crates.io must have matching ublx-* crates before ublx
+      # can verify (`path` + `version` resolves the published crate).
+      # First `ublx-web` publish stays for the 0.4.0 cut (trusted publishing cannot
+      # create a new crate name).
       - name: Publish ublx-catalog
         run: cargo publish -p ublx-catalog
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
+      - name: Publish ublx-theme
+        run: cargo publish -p ublx-theme
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
+      - name: Publish ublx-config
+        run: cargo publish -p ublx-config
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
+      - name: Publish ublx-engine
+        run: cargo publish -p ublx-engine
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
+      - name: Publish ublx-preview
+        run: cargo publish -p ublx-preview
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
+      - name: Publish ublx-serve
+        run: cargo publish -p ublx-serve
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
+      - name: Publish ublx-tui
+        run: cargo publish -p ublx-tui
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 

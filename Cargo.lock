@@ -6065,19 +6065,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ratatui-notifications"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6c4609db8ce75b7b451ac301c6c104753602a4f13e9c66149f143a906ef17a0e"
-dependencies = [
- "chrono",
- "crossterm",
- "log",
- "ratatui",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "ratatui-termina"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8008,41 +7995,22 @@ version = "0.3.2"
 dependencies = [
  "anyhow",
  "axum",
- "blake3",
- "chrono",
  "clap",
- "colored",
- "comfy-table",
- "crossterm",
- "csv",
- "env_logger",
- "fuzzy-matcher",
- "image",
- "lofty",
  "log",
- "nefaxer",
- "notify",
  "panza",
- "pulldown-cmark",
  "ratatui",
- "ratatui-image",
- "ratatui-notifications",
- "rayon",
  "rusqlite",
  "rust-embed",
  "serde",
  "serde_json",
- "sublime-syntaxes",
- "syntect",
- "tetration",
- "tokio",
- "toml",
- "tui-logger",
  "ublx-catalog",
- "unicode-width",
+ "ublx-config",
+ "ublx-engine",
+ "ublx-preview",
+ "ublx-serve",
+ "ublx-theme",
+ "ublx-tui",
  "ureq",
- "zahirscan",
- "zip 8.6.0",
 ]
 
 [[package]]
@@ -8058,6 +8026,130 @@ dependencies = [
  "serde",
  "serde_json",
  "zahirscan",
+]
+
+[[package]]
+name = "ublx-config"
+version = "0.3.2"
+dependencies = [
+ "anyhow",
+ "env_logger",
+ "log",
+ "nefaxer",
+ "ratatui",
+ "serde",
+ "toml",
+ "tui-logger",
+ "ublx-catalog",
+ "ublx-theme",
+ "zahirscan",
+]
+
+[[package]]
+name = "ublx-engine"
+version = "0.3.2"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "colored",
+ "env_logger",
+ "image",
+ "lofty",
+ "log",
+ "nefaxer",
+ "rayon",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tetration",
+ "tokio",
+ "ublx-catalog",
+ "ublx-config",
+ "ublx-theme",
+ "zahirscan",
+ "zip 8.6.0",
+]
+
+[[package]]
+name = "ublx-preview"
+version = "0.3.2"
+dependencies = [
+ "anyhow",
+ "comfy-table",
+ "csv",
+ "image",
+ "log",
+ "ratatui",
+ "rayon",
+ "serde",
+ "serde_json",
+ "sublime-syntaxes",
+ "syntect",
+ "ublx-catalog",
+ "ublx-config",
+ "ublx-engine",
+ "ublx-theme",
+ "unicode-width",
+]
+
+[[package]]
+name = "ublx-serve"
+version = "0.3.2"
+dependencies = [
+ "anyhow",
+ "axum",
+ "clap",
+ "image",
+ "log",
+ "panza",
+ "pulldown-cmark",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "ublx-catalog",
+ "ublx-config",
+ "ublx-engine",
+ "ublx-preview",
+ "ublx-theme",
+]
+
+[[package]]
+name = "ublx-theme"
+version = "0.3.2"
+dependencies = [
+ "ratatui",
+ "serde",
+ "syntect",
+]
+
+[[package]]
+name = "ublx-tui"
+version = "0.3.2"
+dependencies = [
+ "anyhow",
+ "comfy-table",
+ "crossterm",
+ "csv",
+ "fuzzy-matcher",
+ "image",
+ "log",
+ "notify",
+ "pulldown-cmark",
+ "ratatui",
+ "ratatui-image",
+ "rayon",
+ "serde",
+ "serde_json",
+ "sublime-syntaxes",
+ "syntect",
+ "tokio",
+ "tui-logger",
+ "ublx-catalog",
+ "ublx-config",
+ "ublx-engine",
+ "ublx-preview",
+ "ublx-theme",
+ "unicode-width",
 ]
 
 [[package]]

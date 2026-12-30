@@ -13,6 +13,10 @@ readme = "README.md"
 keywords = ["catalog", "sqlite", "indexing", "ublx"]
 categories = ["database", "development-tools", "filesystem"]
 
+[features]
+default = []
+zahir-netcdf = ["zahirscan/netcdf"]
+
 [dependencies]
 anyhow = "1.0.104"
 blake3 = "1.8.5"

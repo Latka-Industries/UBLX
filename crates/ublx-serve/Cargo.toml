@@ -1,0 +1,35 @@
+[package]
+name = "ublx-serve"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Local HTTP API for ublx serve."
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/ublx-serve"
+readme = "README.md"
+keywords = ["http", "serve", "ublx"]
+categories = ["command-line-utilities", "web-programming"]
+
+[features]
+default = []
+zahir-netcdf = ["ublx-engine/zahir-netcdf"]
+
+[dependencies]
+anyhow = "1.0.104"
+axum = "0.8"
+clap = { version = "4.6.1", features = ["derive", "env"] }
+image = "0.25"
+log = "0.4.31"
+panza = "0.1.1"
+pulldown-cmark = "0.13.3"
+rusqlite = { version = "0.39.0", features = ["bundled-sqlcipher"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["preserve_order"] }
+ublx-catalog = { path = "../ublx-catalog", version = "0.3.2" }
+ublx-config = { path = "../ublx-config", version = "0.3.2" }
+ublx-engine = { path = "../ublx-engine", version = "0.3.2" }
+ublx-preview = { path = "../ublx-preview", version = "0.3.2" }
+ublx-theme = { path = "../ublx-theme", version = "0.3.2" }

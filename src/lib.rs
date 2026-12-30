@@ -1,16 +1,16 @@
-pub mod app;
+//! UBLX binary crate: clap dispatch, feature flags, and thin re-exports of workspace crates.
+
 pub mod cli;
 pub mod cli_parser;
-pub mod config;
-pub mod engine;
-pub mod handlers;
-pub mod integrations;
-pub mod layout;
-pub mod modules;
-pub mod render;
-pub mod themes;
-pub mod ui;
-pub mod utils;
 
-/// Workspace catalog crate (paths / `db_ops` / headless open-read). Re-exported for THI-155 Phase 2.
 pub use ublx_catalog as catalog;
+pub use ublx_config as config;
+pub use ublx_engine as engine_crate;
+pub use ublx_engine::{engine, integrations, snapshot_pipeline, utils};
+pub use ublx_theme as themes;
+
+#[cfg(feature = "tui")]
+pub use ublx_tui::{app, handlers, layout, modules, render, ui};
+
+#[cfg(feature = "serve")]
+pub use ublx_serve as serve;

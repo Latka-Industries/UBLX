@@ -1,0 +1,40 @@
+[package]
+name = "ublx-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Snapshot pipeline, Nefaxer/Zahir runners, and file operations for UBLX."
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/ublx-engine"
+readme = "README.md"
+keywords = ["indexing", "snapshot", "ublx"]
+categories = ["command-line-utilities", "filesystem"]
+
+[features]
+default = []
+tui = ["ublx-config/tui", "ublx-theme/tui"]
+zahir-netcdf = ["ublx-catalog/zahir-netcdf", "zahirscan/netcdf"]
+
+[dependencies]
+anyhow = "1.0.104"
+chrono = "0.4"
+env_logger = "0.11.9"
+colored = "3.1.1"
+image = "0.25"
+log = "0.4.31"
+lofty = "0.24.0"
+nefaxer = "0.1.12"
+rayon = "1.12.0"
+rusqlite = { version = "0.39.0", features = ["bundled-sqlcipher"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["preserve_order"] }
+tetration = { version = "0.8.3", default-features = false }
+tokio = { version = "1.52.2", features = ["rt-multi-thread", "sync"] }
+ublx-catalog = { path = "../ublx-catalog", version = "0.3.2" }
+ublx-config = { path = "../ublx-config", version = "0.3.2" }
+ublx-theme = { path = "../ublx-theme", version = "0.3.2" }
+zahirscan = { version = "0.4.1", default-features = false }
+zip = { version = "8.6.0", default-features = false, features = ["deflate"] }

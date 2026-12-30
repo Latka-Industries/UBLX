@@ -6,6 +6,9 @@ use log::debug;
 use crate::themes;
 use crate::utils;
 
+#[cfg(feature = "serve")]
+pub use ublx_serve::ServeCli;
+
 #[derive(Parser)]
 #[command(
     name = "ublx",
@@ -38,20 +41,6 @@ pub enum Commands {
     /// Serve a local read-only HTTP API over the `.ublx` catalog
     #[cfg(feature = "serve")]
     Serve(ServeCli),
-}
-
-/// `ublx serve [DIR]` — JSON API via panza (`--host` / `--port` / `--open`).
-#[cfg(feature = "serve")]
-#[derive(Parser, Debug)]
-pub struct ServeCli {
-    /// Indexed directory whose catalog to serve
-    #[arg(value_name = "DIR", default_value = ".")]
-    pub dir: PathBuf,
-    /// Fail if no catalog exists (default: start serve and snapshot in the background).
-    #[arg(long = "no-auto-snapshot")]
-    pub no_auto_snapshot: bool,
-    #[command(flatten)]
-    pub serve: panza::ServeArgs,
 }
 
 /// Shared `--url` / `UBLX_URL` for headless commands that can talk to `ublx serve`.
