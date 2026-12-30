@@ -10,7 +10,8 @@ pub use dirs::{
 };
 pub use names::{UBLX_NAMES, UblxNames, hash_suffix_from_db_stem, is_hex_hash16, path_to_hex};
 pub use ublx_paths::{
-    UblxPaths, get_log_path, normalize_rel_path_for_policy, path_is_under_or_equal,
+    DEFAULT_SNAPSHOT_EXCLUDE, UblxPaths, get_log_path, normalize_rel_path_for_policy,
+    path_is_under_or_equal,
 };
 
 #[cfg(test)]

@@ -141,7 +141,8 @@ impl UblxOpts {
         profile::load_ublx_toml(path, None).unwrap_or_default()
     }
 
-    /// Apply full overlay at startup (exclude + hot-reloadable fields). [exclude] is only applied here.
+    /// Apply full overlay at startup (exclude + hot-reloadable fields). User [`exclude`] is appended
+    /// after implicit paths and [`crate::config::DEFAULT_SNAPSHOT_EXCLUDE`]. Exclude is only applied here.
     fn apply_overlay(&mut self, overlay: &profile::UblxOverlay) {
         if let Some(ref extra) = overlay.exclude {
             self.nefax_opts.exclude.extend(extra.iter().cloned());

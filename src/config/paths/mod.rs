@@ -11,9 +11,9 @@ pub use recents::{
     record_ublx_session_open, remember_indexed_root_path, should_show_initial_prompt,
 };
 pub use ublx_catalog::paths::{
-    UBLX_NAMES, UblxNames, UblxPaths, cache_dir, config_dir, db_dir, get_log_path,
-    global_config_toml, hash_suffix_from_db_stem, is_hex_hash16, last_applied_config_path,
-    normalize_rel_path_for_policy, path_is_under_or_equal, path_to_hex,
+    DEFAULT_SNAPSHOT_EXCLUDE, UBLX_NAMES, UblxNames, UblxPaths, cache_dir, config_dir, db_dir,
+    get_log_path, global_config_toml, hash_suffix_from_db_stem, is_hex_hash16,
+    last_applied_config_path, normalize_rel_path_for_policy, path_is_under_or_equal, path_to_hex,
     rel_path_is_exact_local_config_toml,
 };
 
