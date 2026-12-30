@@ -1,7 +1,8 @@
 //! UBLX embedded web UI (Leptos CSR + leptos-shadcn-ui).
 //!
 //! WASM CSR app — `./build.sh` / `mise run web`. Host `ublx` embeds `dist/` under
-//! feature `ui` (see `src/cli/serve/web_embed.rs`); this crate is not published.
+//! feature `ui` (see `src/cli/serve/web_embed.rs`) and does not Cargo-depend on
+//! this crate.
 //!
 //! Native workspace builds see an empty crate: all code and deps are wasm32-only.
 

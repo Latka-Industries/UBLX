@@ -1,13 +1,13 @@
 [package]
 name = "ublx-catalog"
-version = "0.1.1"
-edition = "2024"
-rust-version = "1.95"
-authors = ["AHurowitz <latkaindustries@gmail.com>"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
 description = "Catalog path resolve, SQLite db_ops, and headless open/read for UBLX."
-license = "MIT or Apache-2.0"
-repository = "https://github.com/Latka-Industries/UBLX"
-homepage = "https://ublx.dev/"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 documentation = "https://docs.rs/ublx-catalog"
 readme = "README.md"
 keywords = ["catalog", "sqlite", "indexing", "ublx"]
@@ -22,4 +22,4 @@ rayon = "1.12.0"
 rusqlite = { version = "0.39.0", features = ["bundled-sqlcipher"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["preserve_order"] }
-zahirscan = { version = "0.4", default-features = false }
+zahirscan = { version = "0.4.1", default-features = false }
