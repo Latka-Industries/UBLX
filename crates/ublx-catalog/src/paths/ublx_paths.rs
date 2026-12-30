@@ -9,6 +9,31 @@ use anyhow::Result;
 use super::dirs::{cache_dir, db_dir, global_config_toml, last_applied_config_path};
 use super::names::{UBLX_NAMES, path_to_hex, sanitize_name_for_fs};
 
+/// Built-in snapshot skip names and globs. Nefaxer matches each pattern against path segments,
+/// so `"target"` drops that directory and everything under it, `".git"` drops the whole git tree,
+/// and `".github"` is a different segment and stays indexable. `".env.*"` is a Nefaxer glob
+/// (`*` / `?`) and matches names such as `.env.local`. User `exclude` is appended later and is
+/// not stored here. These defaults live in the binary; they are not written into `.ublx.toml`.
+pub const DEFAULT_SNAPSHOT_EXCLUDE: &[&str] = &[
+    "target",
+    "node_modules",
+    "dist",
+    "build",
+    "out",
+    "object",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".pytest_cache",
+    ".next",
+    "coverage",
+    ".env",
+    ".env.*",
+    ".git",
+];
+
 /// Paths for the index DB and related files under an indexed `dir_to_ublx_abs`. Filenames use [`INDEX_DB_FILE_EXT`] and related suffixes (`_tmp`, `-wal`, `-shm`).
 #[derive(Clone, Debug)]
 pub struct UblxPaths {
@@ -184,18 +209,26 @@ impl UblxPaths {
             ))
     }
 
-    /// Paths to exclude from indexing (nefax + local config). DB files under `ubli/` use [`INDEX_DB_FILE_EXT`] and are not listed here (nefax matches path components).
+    /// Paths to exclude from indexing: nefax + local config, then [`DEFAULT_SNAPSHOT_EXCLUDE`].
+    /// DB files under `ubli/` use [`INDEX_DB_FILE_EXT`] and are not listed here (nefax matches path components).
     /// Local `ublx.toml` / `.ublx.toml` are edited from the Settings tab, not listed as a snapshot category.
     /// [`UblxNames::zahir_export_dir_name`] (flat Zahir JSON export) and [`UblxNames::lens_export_dir_name`] (lens Markdown export) are excluded so re-indexing does not ingest them.
+    /// User `exclude` from overlay is appended after this list.
     #[must_use]
     pub fn exclude(&self) -> Vec<String> {
-        vec![
+        let mut exclude = vec![
             UBLX_NAMES.nefax_db.to_string(),
             UBLX_NAMES.local_config_visible_toml.to_string(),
             UBLX_NAMES.local_config_hidden_toml.to_string(),
             UBLX_NAMES.zahir_export_dir_name.to_string(),
             // UBLX_NAMES.lens_export_dir_name.to_string(),
-        ]
+        ];
+        exclude.extend(
+            DEFAULT_SNAPSHOT_EXCLUDE
+                .iter()
+                .map(|pattern| (*pattern).to_string()),
+        );
+        exclude
     }
 
     /// Remove tmp, WAL, and SHM files if they exist. No error if any are missing.
@@ -254,4 +287,69 @@ pub fn normalize_rel_path_for_policy(s: &str) -> String {
 #[must_use]
 pub fn path_is_under_or_equal(rel: &str, prefix: &str) -> bool {
     rel == prefix || (rel.starts_with(prefix) && rel.as_bytes().get(prefix.len()) == Some(&b'/'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DEFAULT_SNAPSHOT_EXCLUDE, UblxPaths};
+    use crate::paths::UBLX_NAMES;
+    use std::path::Path;
+
+    #[test]
+    fn exclude_includes_implicit_names_and_snapshot_defaults() {
+        let exclude = UblxPaths::new(Path::new("/tmp/ublx-exclude-defaults")).exclude();
+        for implicit in [
+            UBLX_NAMES.nefax_db,
+            UBLX_NAMES.local_config_visible_toml,
+            UBLX_NAMES.local_config_hidden_toml,
+            UBLX_NAMES.zahir_export_dir_name,
+        ] {
+            assert!(
+                exclude.iter().any(|p| p == implicit),
+                "missing implicit exclude {implicit}: {exclude:?}"
+            );
+        }
+        for pattern in DEFAULT_SNAPSHOT_EXCLUDE {
+            assert!(
+                exclude.iter().any(|p| p == pattern),
+                "missing default exclude {pattern}: {exclude:?}"
+            );
+        }
+        assert!(
+            !exclude.iter().any(|p| p == ".github"),
+            ".github must stay indexable: {exclude:?}"
+        );
+        assert!(
+            !exclude.iter().any(|p| p == "Library" || p == "Pictures"),
+            "home folders must not be default-skipped: {exclude:?}"
+        );
+    }
+
+    #[test]
+    fn default_snapshot_exclude_covers_artifacts_secrets_and_git() {
+        for pattern in [
+            "target",
+            "node_modules",
+            "dist",
+            "build",
+            "out",
+            "object",
+            ".venv",
+            "venv",
+            "__pycache__",
+            ".mypy_cache",
+            ".ruff_cache",
+            ".pytest_cache",
+            ".next",
+            "coverage",
+            ".env",
+            ".env.*",
+            ".git",
+        ] {
+            assert!(
+                DEFAULT_SNAPSHOT_EXCLUDE.contains(&pattern),
+                "DEFAULT_SNAPSHOT_EXCLUDE missing {pattern}"
+            );
+        }
+    }
 }

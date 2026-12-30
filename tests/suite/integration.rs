@@ -88,6 +88,225 @@ fn snapshot_only_writes_db_and_hidden_toml() {
     cleanup_integration_test_cache(&tmp);
 }
 
+fn query_snapshot_paths(dir: &Path) -> Vec<String> {
+    let out = ublx_bin()
+        .args(["query", dir.to_str().expect("utf8 temp dir"), "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "query failed: {:?}, stderr: {}",
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let rows: Vec<serde_json::Value> =
+        serde_json::from_slice(&out.stdout).expect("query --json entries");
+    rows.iter()
+        .filter_map(|row| row.get("path").and_then(|p| p.as_str()).map(str::to_string))
+        .collect()
+}
+
+fn path_has_segment(path: &str, segment: &str) -> bool {
+    path.split('/').any(|part| part == segment)
+}
+
+#[test]
+fn snapshot_defaults_skip_artifacts_secrets_and_git_but_keep_github() {
+    let tmp = std::env::current_dir()
+        .unwrap()
+        .join("target")
+        .join(format!(
+            "ublx_thi944_defaults_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("unix epoch")
+                .as_nanos()
+        ));
+    let _ = std::fs::create_dir_all(&tmp);
+    let tmp = tmp.canonicalize().expect("canonicalize thi-944 fixture");
+    cleanup_integration_test_cache(&tmp);
+
+    std::fs::create_dir_all(tmp.join("target")).unwrap();
+    std::fs::write(tmp.join("target").join("artifact.bin"), b"obj").unwrap();
+    std::fs::create_dir_all(tmp.join("node_modules").join("pkg")).unwrap();
+    std::fs::write(tmp.join("node_modules").join("pkg").join("index.js"), b"x").unwrap();
+    std::fs::create_dir_all(tmp.join(".git")).unwrap();
+    std::fs::write(tmp.join(".git").join("HEAD"), b"ref: refs/heads/main\n").unwrap();
+    std::fs::create_dir_all(tmp.join(".github").join("workflows")).unwrap();
+    std::fs::write(
+        tmp.join(".github").join("workflows").join("ci.yml"),
+        b"name: ci\n",
+    )
+    .unwrap();
+    std::fs::write(tmp.join(".env"), b"SECRET=1\n").unwrap();
+    std::fs::write(tmp.join(".env.local"), b"SECRET=2\n").unwrap();
+    std::fs::write(tmp.join("keep.txt"), b"visible").unwrap();
+    std::fs::write(
+        tmp.join(".ublx.toml"),
+        "exclude = []\nshow_hidden_files = true\nenable_enhance_all = false\nhash = false\n",
+    )
+    .unwrap();
+
+    let paths = UblxPaths::new(&tmp);
+    let out = ublx_bin()
+        .arg("--snapshot-only")
+        .arg(&tmp)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "exit: {:?}, stderr: {}",
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let indexed = query_snapshot_paths(&tmp);
+    assert!(
+        indexed.iter().any(|p| p == "keep.txt"),
+        "keep.txt should be indexed: {indexed:?}"
+    );
+    assert!(
+        indexed
+            .iter()
+            .any(|p| p == ".github/workflows/ci.yml" || p == ".github"),
+        ".github should stay indexable when hidden files are shown: {indexed:?}"
+    );
+    assert!(
+        !indexed.iter().any(|p| path_has_segment(p, "target")),
+        "target should be skipped: {indexed:?}"
+    );
+    assert!(
+        !indexed.iter().any(|p| path_has_segment(p, "node_modules")),
+        "node_modules should be skipped: {indexed:?}"
+    );
+    assert!(
+        !indexed.iter().any(|p| path_has_segment(p, ".git")),
+        ".git should be skipped: {indexed:?}"
+    );
+    assert!(
+        !indexed.iter().any(|p| p == ".env" || p.ends_with("/.env")),
+        ".env should be skipped: {indexed:?}"
+    );
+    assert!(
+        !indexed
+            .iter()
+            .any(|p| p == ".env.local" || p.ends_with("/.env.local")),
+        ".env.local should be skipped: {indexed:?}"
+    );
+
+    let toml = std::fs::read_to_string(paths.hidden_toml()).unwrap();
+    assert_eq!(
+        toml, "exclude = []\nshow_hidden_files = true\nenable_enhance_all = false\nhash = false\n",
+        "snapshot must not copy built-in defaults into toml"
+    );
+
+    cleanup_integration_test_cache(&tmp);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn snapshot_user_exclude_still_appends_to_defaults() {
+    let tmp = std::env::current_dir()
+        .unwrap()
+        .join("target")
+        .join(format!(
+            "ublx_thi944_user_exclude_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("unix epoch")
+                .as_nanos()
+        ));
+    let _ = std::fs::create_dir_all(&tmp);
+    let tmp = tmp
+        .canonicalize()
+        .expect("canonicalize thi-944 user exclude");
+    cleanup_integration_test_cache(&tmp);
+
+    std::fs::create_dir_all(tmp.join("secret_notes")).unwrap();
+    std::fs::write(tmp.join("secret_notes").join("a.txt"), b"nope").unwrap();
+    std::fs::create_dir_all(tmp.join("target")).unwrap();
+    std::fs::write(tmp.join("target").join("x"), b"obj").unwrap();
+    std::fs::write(tmp.join("keep.txt"), b"visible").unwrap();
+    std::fs::write(
+        tmp.join(".ublx.toml"),
+        "exclude = [\"secret_notes\"]\nshow_hidden_files = true\nenable_enhance_all = false\nhash = false\n",
+    )
+    .unwrap();
+
+    let out = ublx_bin()
+        .arg("--snapshot-only")
+        .arg(&tmp)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "exit: {:?}, stderr: {}",
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let indexed = query_snapshot_paths(&tmp);
+    assert!(
+        indexed.iter().any(|p| p == "keep.txt"),
+        "keep.txt should be indexed: {indexed:?}"
+    );
+    assert!(
+        !indexed.iter().any(|p| path_has_segment(p, "secret_notes")),
+        "user exclude secret_notes should append: {indexed:?}"
+    );
+    assert!(
+        !indexed.iter().any(|p| path_has_segment(p, "target")),
+        "defaults should still skip target: {indexed:?}"
+    );
+
+    cleanup_integration_test_cache(&tmp);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn snapshot_only_fresh_toml_does_not_include_default_excludes() {
+    let tmp = std::env::current_dir()
+        .unwrap()
+        .join("target")
+        .join(format!(
+            "ublx_thi944_fresh_toml_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("unix epoch")
+                .as_nanos()
+        ));
+    let _ = std::fs::create_dir_all(&tmp);
+    let tmp = tmp.canonicalize().expect("canonicalize thi-944 fresh toml");
+    cleanup_integration_test_cache(&tmp);
+    std::fs::write(tmp.join("keep.txt"), b"visible").unwrap();
+
+    let paths = UblxPaths::new(&tmp);
+    let out = ublx_bin()
+        .arg("--snapshot-only")
+        .arg(&tmp)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "exit: {:?}, stderr: {}",
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let toml = std::fs::read_to_string(paths.hidden_toml()).unwrap();
+    for pattern in ["node_modules", ".env.*", ".git", "target"] {
+        assert!(
+            !toml.contains(pattern),
+            "fresh .ublx.toml must not copy default exclude {pattern}: {toml}"
+        );
+    }
+
+    cleanup_integration_test_cache(&tmp);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
 #[test]
 fn draw_one_snapshot_frame_renders_main_chrome() {
     use ratatui::Terminal;

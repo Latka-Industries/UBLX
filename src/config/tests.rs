@@ -397,3 +397,128 @@ impl Drop for TempConfigCleanup {
         let _ = std::fs::remove_file(&self.0);
     }
 }
+
+fn snapshot_theme_names() -> Vec<&'static str> {
+    crate::themes::theme_ordered_list()
+        .iter()
+        .map(|t| t.name)
+        .collect()
+}
+
+struct TempIndexedRoot {
+    dir: std::path::PathBuf,
+}
+
+impl TempIndexedRoot {
+    fn new(label: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "ublx-thi-944-{label}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("system time before unix epoch")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).expect("create temp indexed root");
+        Self { dir }
+    }
+
+    fn write_local_toml(&self, body: &str) {
+        std::fs::write(self.dir.join(".ublx.toml"), body).expect("write local toml");
+    }
+
+    fn opts(&self) -> UblxOpts {
+        let paths = crate::config::UblxPaths::new(&self.dir);
+        let names = snapshot_theme_names();
+        UblxOpts::for_dir(
+            &self.dir,
+            &paths,
+            None,
+            None,
+            None,
+            None,
+            &crate::config::UblxOptsForDirExtras {
+                valid_theme_names: &names,
+                bumper: None,
+            },
+        )
+    }
+}
+
+impl Drop for TempIndexedRoot {
+    fn drop(&mut self) {
+        if let Some(cache) = crate::config::last_applied_config_path(&self.dir) {
+            let _ = std::fs::remove_file(cache);
+        }
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[test]
+fn for_dir_applies_snapshot_defaults_when_user_exclude_is_empty() {
+    let root = TempIndexedRoot::new("empty-exclude");
+    root.write_local_toml("exclude = []\nshow_hidden_files = true\n");
+    let opts = root.opts();
+    for pattern in crate::config::DEFAULT_SNAPSHOT_EXCLUDE {
+        assert!(
+            opts.nefax_opts.exclude.iter().any(|p| p == pattern),
+            "missing default {pattern} in {:?}",
+            opts.nefax_opts.exclude
+        );
+    }
+    assert!(
+        !opts.nefax_opts.exclude.iter().any(|p| p == ".*"),
+        "hidden-file skip should be off when show_hidden_files is true: {:?}",
+        opts.nefax_opts.exclude
+    );
+}
+
+#[test]
+fn for_dir_appends_user_exclude_after_snapshot_defaults() {
+    let root = TempIndexedRoot::new("user-exclude");
+    root.write_local_toml("exclude = [\"secret_notes\"]\nshow_hidden_files = true\n");
+    let opts = root.opts();
+    let defaults_end = opts
+        .nefax_opts
+        .exclude
+        .iter()
+        .position(|p| p == ".git")
+        .expect("defaults include .git");
+    let user_pos = opts
+        .nefax_opts
+        .exclude
+        .iter()
+        .position(|p| p == "secret_notes")
+        .expect("user exclude secret_notes");
+    assert!(
+        user_pos > defaults_end,
+        "user exclude should append after defaults: {:?}",
+        opts.nefax_opts.exclude
+    );
+}
+
+#[test]
+fn nefaxer_env_glob_matches_dotenv_variants_and_not_github() {
+    assert!(nefaxer::engine::glob_match(".env", ".env"));
+    assert!(nefaxer::engine::glob_match(".env.*", ".env.local"));
+    assert!(!nefaxer::engine::glob_match(".env.*", ".env"));
+    assert!(!nefaxer::engine::glob_match(".git", ".github"));
+    assert!(nefaxer::engine::glob_match(".git", ".git"));
+    // Hidden-file pattern `.*` matches `.github`; defaults must not add `.github` themselves.
+    assert!(nefaxer::engine::glob_match(".*", ".github"));
+}
+
+#[test]
+fn default_overlay_for_new_file_does_not_write_snapshot_defaults() {
+    use crate::config::default_overlay_for_new_file;
+    let overlay = default_overlay_for_new_file("default");
+    assert!(
+        overlay.exclude.is_none(),
+        "new toml template must not copy built-in snapshot excludes"
+    );
+    let serialized = toml::to_string(&overlay).expect("serialize overlay");
+    assert!(
+        !serialized.contains("exclude"),
+        "serialized new toml must not include an exclude list: {serialized}"
+    );
+}
