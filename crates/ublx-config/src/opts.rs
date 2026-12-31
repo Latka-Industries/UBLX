@@ -91,15 +91,9 @@ pub struct UblxOpts {
     pub opacity_format: profile::Osc11BackgroundFormat,
     /// Editor for Open (Terminal). When None, use $EDITOR.
     pub editor_path: Option<String>,
-    /// When true, run full `ZahirScan` on indexed files; when false, path-only category + space-menu enhance.
-    pub enable_enhance_all: bool,
-    /// When true (default), show the first-run enhance prompt for a new empty root. Set `ask_enhance_on_new_root = false` in global `ublx.toml` to skip and use `enable_enhance_all` from config instead. Global-only ([`profile::strip_global_only_keys_from_local_overlay`]).
-    pub ask_enhance_on_new_root: bool,
-    /// `enable_enhance_all` from the config cache **before** [`Self::for_dir`] applied the current overlay and called [`Self::save_overlay_to_cache`]. Used by snapshot `force_full` Zahir when flipping the flag to `true`.
-    pub enable_enhance_all_cache_before_apply: Option<bool>,
-    /// `[hash]` from the config cache **before** [`Self::for_dir`] applied the current overlay and called [`Self::save_overlay_to_cache`]. Match [`Self::enable_enhance_all_cache_before_apply`]: hot reload may set this to `Some(false)` so a snapshot `for_dir` still observes a false→true flip after the on-disk cache was updated.
+    /// `[hash]` from the config cache **before** [`Self::for_dir`] applied the current overlay and called [`Self::save_overlay_to_cache`]. Hot reload may set this to `Some(false)` so a snapshot `for_dir` still observes a false→true flip after the on-disk cache was updated.
     pub with_hash_cache_before_apply: Option<bool>,
-    /// Effective `[[enhance_policy]]` entries (merged global + local). Used only for index-time batch Zahir.
+    /// Effective `[[enhance_policy]]` entries (merged global + local). Used only for index-time auto-Zahir.
     pub enhance_policy: Vec<profile::EnhancePolicyEntry>,
     /// When true (default), TUI startup spawns a background snapshot unless first-run defers it. Merged from global + local overlay ([`profile::UblxOverlay::merge`]).
     pub run_snapshot_on_startup: bool,
@@ -181,12 +175,6 @@ impl UblxOpts {
         if overlay.editor_path.is_some() {
             self.editor_path.clone_from(&overlay.editor_path);
         }
-        if let Some(v) = overlay.enable_enhance_all {
-            self.enable_enhance_all = v;
-        }
-        if let Some(v) = overlay.ask_enhance_on_new_root {
-            self.ask_enhance_on_new_root = v;
-        }
         self.enhance_policy = overlay.enhance_policy.clone().unwrap_or_default();
         self.run_snapshot_on_startup = overlay.run_snapshot_on_startup.unwrap_or(true);
         if let Some(v) = overlay.typed_column_tables {
@@ -259,8 +247,6 @@ impl UblxOpts {
         let zahir_rc = ZahirRC::new();
         let streaming = num_threads >= STREAMING_THRESHOLD;
         let config_source = cached_settings.and_then(|s| s.config_source.clone());
-        let enable_enhance_all_cache_before_apply =
-            Self::load_overlay_from_cache(ublx_paths).and_then(|o| o.enable_enhance_all);
         let with_hash_cache_before_apply =
             Self::load_overlay_from_cache(ublx_paths).and_then(|o| o.hash);
         let mut opts = Self {
@@ -278,9 +264,6 @@ impl UblxOpts {
             bg_opacity: None,
             opacity_format: profile::Osc11BackgroundFormat::default(),
             editor_path: None,
-            enable_enhance_all: false,
-            ask_enhance_on_new_root: true,
-            enable_enhance_all_cache_before_apply,
             with_hash_cache_before_apply,
             enhance_policy: Vec::new(),
             run_snapshot_on_startup: true,
@@ -346,9 +329,6 @@ impl UblxOpts {
             bg_opacity: None,
             opacity_format: profile::Osc11BackgroundFormat::default(),
             editor_path: None,
-            enable_enhance_all: true,
-            ask_enhance_on_new_root: true,
-            enable_enhance_all_cache_before_apply: None,
             with_hash_cache_before_apply: None,
             enhance_policy: Vec::new(),
             run_snapshot_on_startup: true,
@@ -443,7 +423,7 @@ impl UblxOpts {
         config
     }
 
-    /// Longest matching `[[enhance_policy]]` row for `rel_path`, if any; `None` means inherit [`Self::enable_enhance_all`].
+    /// Longest matching `[[enhance_policy]]` row for `rel_path`, if any; `None` means the built-in Zahir run rule.
     #[must_use]
     pub fn matching_enhance_policy(&self, rel_path: &str) -> Option<profile::EnhancePolicy> {
         let rel = normalize_rel_path_for_policy(rel_path);
@@ -463,13 +443,12 @@ impl UblxOpts {
         best.map(|(_, pol)| pol)
     }
 
-    /// Whether index-time batch `ZahirScan` should run for this relative path (longest `[[enhance_policy]]` prefix wins; else [`Self::enable_enhance_all`]).
+    /// Whether index-time auto-Zahir may run for this relative path (longest `[[enhance_policy]]` prefix wins; Manual skips auto-Zahir).
     #[must_use]
     pub fn batch_zahir_for_path(&self, rel_path: &str) -> bool {
-        match self.matching_enhance_policy(rel_path) {
-            Some(profile::EnhancePolicy::Auto) => true,
-            Some(profile::EnhancePolicy::Manual) => false,
-            None => self.enable_enhance_all,
-        }
+        !matches!(
+            self.matching_enhance_policy(rel_path),
+            Some(profile::EnhancePolicy::Manual)
+        )
     }
 }

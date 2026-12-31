@@ -82,10 +82,77 @@ fn snapshot_only_writes_db_and_hidden_toml() {
     );
     let toml = std::fs::read_to_string(paths.hidden_toml()).unwrap();
     assert!(
-        toml.contains("enable_enhance_all = false"),
-        "expected enable_enhance_all = false, got: {toml}"
+        !toml.contains("enable_enhance_all") && !toml.contains("ask_enhance_on_new_root"),
+        "fresh snapshot toml must not write removed Enhance-as-setting keys, got: {toml}"
     );
     cleanup_integration_test_cache(&tmp);
+}
+
+#[test]
+fn snapshot_only_auto_zahir_enriches_json_without_enhance_all() {
+    let tmp = std::env::current_dir()
+        .unwrap()
+        .join("target")
+        .join(format!(
+            "ublx_thi943_auto_zahir_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("unix epoch")
+                .as_nanos()
+        ));
+    let _ = std::fs::create_dir_all(&tmp);
+    let tmp = tmp.canonicalize().expect("canonicalize thi-943 fixture");
+    cleanup_integration_test_cache(&tmp);
+    std::fs::write(tmp.join("data.json"), br#"{"ok":true}"#).unwrap();
+    std::fs::write(
+        tmp.join(".ublx.toml"),
+        "enable_enhance_all = false\nask_enhance_on_new_root = true\nhash = false\n",
+    )
+    .unwrap();
+
+    let out = ublx_bin()
+        .arg("--snapshot-only")
+        .arg(&tmp)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "exit: {:?}, stderr: {}",
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let query = ublx_bin()
+        .args(["query", tmp.to_str().expect("utf8"), "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        query.status.success(),
+        "query failed: {}",
+        String::from_utf8_lossy(&query.stderr)
+    );
+    let rows: Vec<serde_json::Value> =
+        serde_json::from_slice(&query.stdout).expect("query --json entries");
+    let json_row = rows
+        .iter()
+        .find(|row| row.get("path").and_then(|p| p.as_str()) == Some("data.json"))
+        .expect("data.json in catalog");
+    assert_eq!(
+        json_row.get("has_zahir").and_then(|v| v.as_bool()),
+        Some(true),
+        "built-in rule should auto-Zahir non-empty JSON: {json_row}"
+    );
+
+    let help = ublx_bin().arg("--help").output().unwrap();
+    let help_txt = String::from_utf8_lossy(&help.stdout);
+    assert!(
+        !help_txt.contains("--enhance-all") && !help_txt.contains("--full-snapshot"),
+        "help must not advertise Enhance-all snapshot flags: {help_txt}"
+    );
+
+    cleanup_integration_test_cache(&tmp);
+    let _ = std::fs::remove_dir_all(&tmp);
 }
 
 fn query_snapshot_paths(dir: &Path) -> Vec<String> {
@@ -144,7 +211,7 @@ fn snapshot_defaults_skip_artifacts_secrets_and_git_but_keep_github() {
     std::fs::write(tmp.join("keep.txt"), b"visible").unwrap();
     std::fs::write(
         tmp.join(".ublx.toml"),
-        "exclude = []\nshow_hidden_files = true\nenable_enhance_all = false\nhash = false\n",
+        "exclude = []\nshow_hidden_files = true\nhash = false\n",
     )
     .unwrap();
 
@@ -197,7 +264,7 @@ fn snapshot_defaults_skip_artifacts_secrets_and_git_but_keep_github() {
 
     let toml = std::fs::read_to_string(paths.hidden_toml()).unwrap();
     assert_eq!(
-        toml, "exclude = []\nshow_hidden_files = true\nenable_enhance_all = false\nhash = false\n",
+        toml, "exclude = []\nshow_hidden_files = true\nhash = false\n",
         "snapshot must not copy built-in defaults into toml"
     );
 
@@ -231,7 +298,7 @@ fn snapshot_user_exclude_still_appends_to_defaults() {
     std::fs::write(tmp.join("keep.txt"), b"visible").unwrap();
     std::fs::write(
         tmp.join(".ublx.toml"),
-        "exclude = [\"secret_notes\"]\nshow_hidden_files = true\nenable_enhance_all = false\nhash = false\n",
+        "exclude = [\"secret_notes\"]\nshow_hidden_files = true\nhash = false\n",
     )
     .unwrap();
 

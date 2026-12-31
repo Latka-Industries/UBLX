@@ -54,7 +54,7 @@ async fn run_duplicates(ctx: CommandModeCtx) {
 }
 
 async fn run_snapshot(ctx: CommandModeCtx) {
-    match post_snapshot(false).await {
+    match post_snapshot().await {
         Ok(_) => {
             ctx.flash("Snapshot started…");
             poll_until_settled(ctx.refresh, ctx.toasts).await;

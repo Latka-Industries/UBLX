@@ -77,7 +77,7 @@ pub fn on_config_reload(
 
 /// Reloads hot-reloadable config from paths and syncs theme/layout into params. Validates before applying; on validation failure shows a toast with variable-specific errors. If applied and `message` is `Some`, shows success toast (use `None` when the change was caused by us, e.g. theme selector write).
 ///
-/// Flipping `enable_enhance_all` or `hash` to `true` only updates cache-before-apply flags so the **next** snapshot run picks up full Zahir / hashing (same idea as `show_hidden_files`); it does not queue a background snapshot.
+/// Flipping `hash` to `true` only updates cache-before-apply flags so the **next** snapshot run picks up hashing (same idea as `show_hidden_files`); it does not queue a background snapshot.
 pub fn apply_config_reload(
     params_mut: &mut RunUblxParams<'_>,
     ublx_opts_mut: &mut UblxOpts,
@@ -89,16 +89,11 @@ pub fn apply_config_reload(
         .iter()
         .map(|t| t.name)
         .collect();
-    let old_enable_enhance_all = ublx_opts_mut.enable_enhance_all;
     let old_with_hash = ublx_opts_mut.nefax_opts.with_hash;
     let result = ublx_opts_mut.reload_hot_config(&paths, &valid_themes);
 
     if result.applied {
         sync_run_params_from_opts(params_mut, ublx_opts_mut, state_mut);
-        set_snapshot_cache_before_apply_on_flip_to_true(
-            !old_enable_enhance_all && ublx_opts_mut.enable_enhance_all,
-            &mut ublx_opts_mut.enable_enhance_all_cache_before_apply,
-        );
         set_snapshot_cache_before_apply_on_flip_to_true(
             !old_with_hash && ublx_opts_mut.nefax_opts.with_hash,
             &mut ublx_opts_mut.with_hash_cache_before_apply,

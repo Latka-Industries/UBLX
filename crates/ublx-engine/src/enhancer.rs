@@ -1,4 +1,4 @@
-//! Per-file `ZahirScan` enrichment when global `enable_enhance_all` is false.
+//! Per-file `ZahirScan` enrichment (manual Enhance).
 
 use std::path::Path;
 

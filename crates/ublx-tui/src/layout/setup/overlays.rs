@@ -157,7 +157,7 @@ pub struct ViewerChrome {
     pub ublx_switch: UblxSwitchPickerState,
 }
 
-/// First-run flow when the per-root DB was new: pick root, optional prior roots, then prior-settings or enhance-all.
+/// First-run flow when the per-root DB was new: pick root, optional prior roots, then prior-settings.
 #[derive(Debug, Clone)]
 pub struct StartupPromptState {
     pub phase: StartupPromptPhase,
@@ -173,6 +173,4 @@ pub enum StartupPromptPhase {
     /// Prior settings for this folder: local `ublx.toml` / cache vs start clean. See [`crate::render::overlays::popup::render_startup_previous_settings_prompt`].
     /// 0 = use saved (copy cache → local when there is no local file), 1 = start fresh.
     PreviousSettings { selected_index: usize },
-    /// Enable full-directory `ZahirScan` (`enable_enhance_all`). See [`crate::render::overlays::popup::render_startup_enhance_all_prompt`]. 0 = Yes, 1 = No.
-    Enhance { selected_index: usize },
 }

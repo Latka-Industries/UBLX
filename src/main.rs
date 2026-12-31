@@ -41,8 +41,7 @@ fn load_startup_db_data(
     Option<db_ops::TuiStartPreload>,
     Option<config::UblxSettings>,
 ) {
-    let (prior_nefax_owned, tui_start, cached_settings) = if headless_mode_flags.snapshot.is_some()
-    {
+    let (prior_nefax_owned, tui_start, cached_settings) = if headless_mode_flags.snapshot {
         (
             load_prior_nefax_or_exit(dir_to_ublx_ref, db_path_ref),
             None,
@@ -105,15 +104,12 @@ fn setup_workspace_and_db(
 }
 
 /// Builds [`config::UblxOpts`] for the current root (theme list, bumper, optional DB-backed
-/// settings). For snapshot runs with no local TOML, applies `local_enhance_all` to
-/// [`config::UblxOpts::enable_enhance_all`].
+/// settings).
 fn build_ublx_opts(
     dir_to_ublx: &Path,
     paths: &config::UblxPaths,
     cached_settings: Option<&config::UblxSettings>,
     bumper: Option<&utils::BumperBuffer>,
-    snapshot_mode: bool,
-    local_enhance_all: bool,
 ) -> config::UblxOpts {
     let valid_themes: Vec<&str> = themes::theme_ordered_list()
         .iter()
@@ -123,7 +119,7 @@ fn build_ublx_opts(
         valid_theme_names: &valid_themes,
         bumper,
     };
-    let mut ublx_opts = config::UblxOpts::for_dir(
+    config::UblxOpts::for_dir(
         dir_to_ublx,
         paths,
         None,
@@ -131,13 +127,7 @@ fn build_ublx_opts(
         None,
         cached_settings,
         &for_dir_config,
-    );
-
-    if snapshot_mode && paths.toml_path().is_none() {
-        ublx_opts.enable_enhance_all = local_enhance_all;
-    }
-
-    ublx_opts
+    )
 }
 
 /// Inputs for [`run_app_and_postprocess`]: paths, opts, DB preload, and run flags.
@@ -154,15 +144,14 @@ struct RunAppInvocation<'a> {
     dev: bool,
     start_time: Option<Instant>,
     initial_prompt: bool,
-    local_enhance_all: bool,
 }
 
 /// Runs the app (TUI or headless). After a snapshot-only run with no local config file, writes
-/// `ubli.toml` with the enhance-all flag so the next TUI session matches CLI intent.
+/// a minimal `.ublx.toml` so the next TUI session has a local overlay.
 #[cfg(feature = "tui")]
 fn run_app_and_postprocess(inv: RunAppInvocation<'_>) {
     let headless_params = handlers::RunAppParamsHeadless {
-        snapshot_only: inv.headless.snapshot.is_some(),
+        snapshot_only: inv.headless.snapshot,
         export_only: inv.headless.export,
     };
     let mut run_params = handlers::RunAppParams {
@@ -179,9 +168,9 @@ fn run_app_and_postprocess(inv: RunAppInvocation<'_>) {
     };
     utils::fatal_error_handler(handlers::run_app(&mut run_params), "{}");
 
-    if inv.headless.snapshot.is_some() && inv.paths.toml_path().is_none() {
+    if inv.headless.snapshot && inv.paths.toml_path().is_none() {
         utils::fatal_error_handler(
-            config::write_local_enhance_only_toml(inv.paths, inv.local_enhance_all),
+            config::write_local_snapshot_toml(inv.paths),
             "failed to write local config: {}",
         );
     }
@@ -190,7 +179,7 @@ fn run_app_and_postprocess(inv: RunAppInvocation<'_>) {
 /// Headless-only dispatch when built without the `tui` feature (THI-213).
 #[cfg(not(feature = "tui"))]
 fn run_app_and_postprocess(inv: RunAppInvocation<'_>) {
-    let snapshot = inv.headless.snapshot.is_some();
+    let snapshot = inv.headless.snapshot;
     let export = inv.headless.export;
     if !snapshot && !export {
         eprintln!(
@@ -212,7 +201,7 @@ fn run_app_and_postprocess(inv: RunAppInvocation<'_>) {
         );
         if inv.paths.toml_path().is_none() {
             utils::fatal_error_handler(
-                config::write_local_enhance_only_toml(inv.paths, inv.local_enhance_all),
+                config::write_local_snapshot_toml(inv.paths),
                 "failed to write local config: {}",
             );
         }
@@ -246,10 +235,8 @@ fn main() {
     }
 
     let headless_mode_flags = cli_parser::headless_handler(&args.headless);
-    let start_time = headless_mode_flags.snapshot.is_some().then(Instant::now);
+    let start_time = headless_mode_flags.snapshot.then(Instant::now);
     let bumper = setup_bumper(headless_mode_flags.is_headless(), args.dev);
-    let local_enhance_all = headless_mode_flags.determine_enhance_all();
-
     let (
         dir_to_ublx,
         paths,
@@ -259,7 +246,7 @@ fn main() {
     ) = setup_workspace_and_db(&args);
 
     let initial_prompt = config::should_show_initial_prompt(
-        headless_mode_flags.snapshot.is_some(),
+        headless_mode_flags.snapshot,
         had_index_db_before_ensure,
         had_any_cached_db_before_this_root,
     );
@@ -276,8 +263,6 @@ fn main() {
         &paths,
         cached_settings.as_ref(),
         bumper.as_ref(),
-        headless_mode_flags.snapshot.is_some(),
-        local_enhance_all,
     );
 
     debug!("UBLX CONFIG: {ublx_opts:#?}");
@@ -294,6 +279,5 @@ fn main() {
         dev: args.dev,
         start_time,
         initial_prompt,
-        local_enhance_all,
     });
 }

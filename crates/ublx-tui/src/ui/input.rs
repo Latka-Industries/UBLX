@@ -300,7 +300,7 @@ fn apply_overlay_key_overrides(
         || state_mut.enhance_policy_menu.visible
         || matches!(
             state_mut.startup_prompt.as_ref().map(|s| &s.phase),
-            Some(StartupPromptPhase::PreviousSettings { .. } | StartupPromptPhase::Enhance { .. })
+            Some(StartupPromptPhase::PreviousSettings { .. })
         );
     if binary_y_n_overlay
         && !e.modifiers.contains(KeyModifiers::CONTROL)

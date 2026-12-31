@@ -59,7 +59,6 @@ fn spawn_right_pane_resolve(job: RightPaneAsyncSpawnJob) {
                     size,
                     full_path: &full_path,
                     viewer_mtime_ns,
-                    enable_enhance_all: ublx_opts.enable_enhance_all,
                     ublx_opts: &ublx_opts,
                 });
                 (content, None)
@@ -71,7 +70,6 @@ fn spawn_right_pane_resolve(job: RightPaneAsyncSpawnJob) {
                     size,
                     full_path: &full_path,
                     viewer_mtime_ns,
-                    enable_enhance_all: ublx_opts.enable_enhance_all,
                     disk_cache_hint: None,
                 })
             }

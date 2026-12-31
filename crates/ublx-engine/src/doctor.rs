@@ -351,6 +351,34 @@ fn inspect_open_db(report: &mut DoctorReport, handle: &CatalogHandle) {
             } else {
                 report.push("null_hashes", Status::Pass, "no NULL hashes");
             }
+            match ublx_catalog::load_zahir_status(&ublx_catalog::zahir_status_path_for_db(
+                &handle.paths.db_path,
+            )) {
+                Some(st) if st.state == ublx_catalog::ZahirQueueState::Running => {
+                    report.push(
+                        "zahir",
+                        Status::Warn,
+                        format!(
+                            "Zahir running ({}/{} queued{})",
+                            st.done,
+                            st.queued,
+                            if st.budget_hit { ", budget hit" } else { "" }
+                        ),
+                    );
+                }
+                Some(st) if st.state == ublx_catalog::ZahirQueueState::Partial => {
+                    report.push(
+                        "zahir",
+                        Status::Warn,
+                        format!(
+                            "Zahir partial: budget spent after {} files; remaining eligible files are path-only",
+                            st.done
+                        ),
+                    );
+                }
+                Some(_) => report.push("zahir", Status::Pass, "Zahir queue complete"),
+                None => report.push("zahir", Status::Pass, "no Zahir queue sidecar"),
+            }
             if s.empty_categories > 0 {
                 report.push(
                     "empty_categories",

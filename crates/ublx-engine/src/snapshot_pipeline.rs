@@ -84,7 +84,6 @@ pub fn run_snap_pipeline_from_dir_db(
     db_path: &Path,
     done_tx: Option<mpsc::Sender<(usize, usize, usize)>>,
     bumper: Option<&BumperBuffer>,
-    preserve_enhance_all_cache_before_apply: Option<Option<bool>>,
     preserve_with_hash_cache_before_apply: Option<Option<bool>>,
 ) {
     let prior_nefax = db_ops::load_nefax_from_db(dir, db_path).ok().flatten();
@@ -107,9 +106,6 @@ pub fn run_snap_pipeline_from_dir_db(
         cached.as_ref(),
         &for_dir_config,
     );
-    if let Some(v) = preserve_enhance_all_cache_before_apply {
-        ublx_opts.enable_enhance_all_cache_before_apply = v;
-    }
     if let Some(v) = preserve_with_hash_cache_before_apply {
         ublx_opts.with_hash_cache_before_apply = v;
     }
@@ -129,8 +125,6 @@ pub fn spawn_snapshot_from_dir_db(
         let db = db_path.to_path_buf();
         let tx_clone = tx.clone();
         let bumper_clone = bumper.cloned();
-        let preserve_enhance_all_cache_before_apply =
-            preserve_enhance_cache_from.map(|o| o.enable_enhance_all_cache_before_apply);
         let preserve_with_hash_cache_before_apply =
             preserve_enhance_cache_from.map(|o| o.with_hash_cache_before_apply);
         std::thread::spawn(move || {
@@ -139,7 +133,6 @@ pub fn spawn_snapshot_from_dir_db(
                 &db,
                 Some(tx_clone),
                 bumper_clone.as_ref(),
-                preserve_enhance_all_cache_before_apply,
                 preserve_with_hash_cache_before_apply,
             );
         });

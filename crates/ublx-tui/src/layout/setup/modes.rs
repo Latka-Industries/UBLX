@@ -59,7 +59,7 @@ pub enum SpaceMenuKind {
         can_open_in_terminal: bool,
         /// Show subtree batch-enhance policy when the snapshot row is [`CATEGORY_DIRECTORY`].
         show_enhance_directory_policy: bool,
-        /// Show "Enhance with `ZahirScan`" when [`crate::config::UblxOpts::enable_enhance_all`] is false and row has no `zahir_json`.
+        /// Show "Enhance with `ZahirScan`" when the row has no `zahir_json`.
         show_enhance_zahir: bool,
         /// Show "Copy Zahir JSON" when this row has non-empty `zahir_json` in the snapshot (copies raw JSON to clipboard).
         show_copy_zahir_json: bool,

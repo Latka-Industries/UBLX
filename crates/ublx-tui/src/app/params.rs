@@ -16,12 +16,12 @@ pub struct RunUblxDisplayOpts {
     pub dev: bool,
 }
 
-/// First-run enhance prompt and deferred “full Zahir in background” toast.
+/// First-run prompt and deferred snapshot spawn.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RunUblxStartupFlow {
-    /// First launch in this dir: show enhance-all prompt; defer first background snapshot until answered.
+    /// First launch in this dir: show root/settings prompt; defer first background snapshot until answered.
     pub defer_first_snapshot: bool,
-    /// When set, next tick shows a toast that index-time Zahir is running in the background ([`crate::engine::orchestrator::should_force_full_zahir`]).
+    /// Unused leftover; kept so session switch wiring stays stable.
     pub pending_force_full_enhance_toast: bool,
     /// When true, startup did not spawn a background snapshot ([`crate::config::UblxOpts::run_snapshot_on_startup`] false); treat snapshot as idle so the status line does not wait on a completion channel.
     pub skip_startup_snapshot_spawn: bool,

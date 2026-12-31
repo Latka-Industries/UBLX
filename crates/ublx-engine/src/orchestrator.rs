@@ -1,15 +1,18 @@
 use log::{debug, error};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
-use rayon::prelude::*;
-
-use crate::config::{PARALLEL, RunMode, UblxOpts, UblxPaths};
+use crate::config::{UblxOpts, UblxPaths};
 use crate::engine::db_ops;
 use crate::integrations;
 use crate::utils;
+use ublx_catalog::{
+    AutoZahirCandidate, ZahirFT, ZahirQueueState, ZahirQueueStatus, file_type_from_metadata_name,
+    kind_size_auto_zahir, select_auto_zahir, write_zahir_status,
+    zahir_metadata_name_from_indexed_file, zahir_status_path,
+};
 
 type PreRunSetup = (PathBuf, HashMap<String, String>, HashMap<String, String>);
 
@@ -63,102 +66,229 @@ where
     }
 }
 
-/// True when this index run should invoke Zahir for the path: mtime/new-file, global force-full, or no usable prior `zahir_json` in the DB (e.g. new `[[enhance_policy]]` = auto on a subtree that was previously path-hint-only).
+fn file_type_for_path(dir_to_ublx_abs: &Path, path: &Path) -> ZahirFT {
+    if integrations::is_zarr_store_root_rel_path(path) {
+        return ZahirFT::Zarr;
+    }
+    let rel = utils::path_to_slash_string(path);
+    let full = dir_to_ublx_abs.join(path);
+    zahir_metadata_name_from_indexed_file(&full, &rel)
+        .and_then(|name| file_type_from_metadata_name(&name))
+        .unwrap_or(ZahirFT::Unknown)
+}
+
+/// True when this index run should invoke Zahir for the path: mtime/new-file, or no usable prior `zahir_json`.
 #[inline]
 fn path_needs_zahir_extract(
-    force_full_zahir: bool,
     prior_nefax: Option<&integrations::NefaxResult>,
     path: &PathBuf,
     mtime_ns: i64,
     rel_str: &str,
     prior_zahir_json: &HashMap<String, String>,
 ) -> bool {
-    force_full_zahir
-        || integrations::needs_zahir(prior_nefax, path, mtime_ns)
+    integrations::needs_zahir(prior_nefax, path, mtime_ns)
         || prior_zahir_json.get(rel_str).is_none_or(String::is_empty)
 }
 
-/// Shared inputs for [`entry_should_batch_zahir`] (sequential + streaming).
-struct BatchZahirCtx<'a> {
+struct AutoZahirCtx<'a> {
     dir_to_ublx_abs: &'a Path,
     ublx_opts: &'a UblxOpts,
-    force_full_zahir: bool,
     prior_nefax: Option<&'a integrations::NefaxResult>,
     prior_zahir_json: &'a HashMap<String, String>,
 }
 
-/// True when this indexed path should be sent to index-time batch Zahir (sequential list or stream channel).
-fn entry_should_batch_zahir(
-    ctx: &BatchZahirCtx<'_>,
-    path: &PathBuf,
-    size: u64,
-    mtime_ns: i64,
-) -> bool {
-    if size == 0 {
-        return false;
+/// Eligible stale/missing files that match the locked kind/size table and subtree policy.
+fn auto_zahir_candidates(
+    nefax: &integrations::NefaxResult,
+    ctx: &AutoZahirCtx<'_>,
+) -> Vec<AutoZahirCandidate> {
+    let mut out = Vec::new();
+    for (path, meta) in nefax {
+        let is_zarr = integrations::is_zarr_store_root_rel_path(path);
+        if !is_zarr && meta.size == 0 {
+            continue;
+        }
+        let rel_str = utils::path_to_slash_string(path);
+        if !ctx.ublx_opts.batch_zahir_for_path(&rel_str) {
+            continue;
+        }
+        if !is_zarr && utils::rel_path_is_directory(ctx.dir_to_ublx_abs, path) {
+            continue;
+        }
+        let file_type = file_type_for_path(ctx.dir_to_ublx_abs, path);
+        let size_for_rule = if is_zarr { meta.size.max(1) } else { meta.size };
+        if !kind_size_auto_zahir(file_type, size_for_rule) {
+            continue;
+        }
+        if !path_needs_zahir_extract(
+            ctx.prior_nefax,
+            path,
+            meta.mtime_ns,
+            rel_str.as_str(),
+            ctx.prior_zahir_json,
+        ) {
+            continue;
+        }
+        out.push(AutoZahirCandidate {
+            rel_path: rel_str,
+            size: meta.size,
+            file_type,
+        });
     }
-    let rel_str = utils::path_to_slash_string(path);
-    if !ctx.ublx_opts.batch_zahir_for_path(&rel_str) {
-        return false;
-    }
-    if utils::rel_path_is_directory(ctx.dir_to_ublx_abs, path)
-        && !integrations::is_zarr_store_root_rel_path(path)
-    {
-        return false;
-    }
-    path_needs_zahir_extract(
-        ctx.force_full_zahir,
-        ctx.prior_nefax,
-        path,
-        mtime_ns,
-        rel_str.as_str(),
-        ctx.prior_zahir_json,
-    )
+    out
 }
 
-/// Index-time batch `ZahirScan`: paths that pass [`UblxOpts::batch_zahir_for_path`] and still need a Zahir extract (see [`path_needs_zahir_extract`]).
-fn paths_needing_zahir(
-    nefax: &integrations::NefaxResult,
-    prior_nefax: Option<&integrations::NefaxResult>,
+fn write_status(dir_to_ublx: &Path, status: &ZahirQueueStatus) {
+    let path = zahir_status_path(&UblxPaths::new(dir_to_ublx));
+    if let Err(e) = write_zahir_status(&path, status) {
+        debug!("could not write zahir status {}: {e}", path.display());
+    }
+}
+
+fn patch_output(
+    dir_to_ublx: &Path,
+    dir_to_ublx_abs: &Path,
+    db_path: &Path,
+    path_abs: &str,
+    output: &integrations::ZahirOutput,
+) {
+    let path_str = match Path::new(path_abs).strip_prefix(dir_to_ublx_abs) {
+        Ok(rel) => rel.to_string_lossy().into_owned(),
+        Err(_) => return,
+    };
+    if let Err(e) = db_ops::patch_live_snapshot_zahir_json(db_path, dir_to_ublx, &path_str, output)
+    {
+        error!("failed to patch zahir_json for {path_str}: {e}");
+    }
+}
+
+fn run_auto_zahir_and_patch(
+    dir_to_ublx: &Path,
     dir_to_ublx_abs: &Path,
     ublx_opts: &UblxOpts,
-    force_full_zahir: bool,
-    prior_zahir_json: &HashMap<String, String>,
-) -> Vec<PathBuf> {
-    let ctx = BatchZahirCtx {
-        dir_to_ublx_abs,
-        ublx_opts,
-        force_full_zahir,
-        prior_nefax,
-        prior_zahir_json,
-    };
-    let entries: Vec<_> = nefax.iter().collect();
-    let filter_map = |(path, meta): &(&PathBuf, &integrations::NefaxPathMeta)| {
-        if !entry_should_batch_zahir(&ctx, path, meta.size, meta.mtime_ns) {
-            return None;
+    selected_rel: &[String],
+    budget_hit: bool,
+) {
+    let db_path = UblxPaths::new(dir_to_ublx).db();
+    write_status(
+        dir_to_ublx,
+        &ZahirQueueStatus {
+            state: ZahirQueueState::Running,
+            queued: selected_rel.len(),
+            done: 0,
+            budget_hit,
+        },
+    );
+
+    if selected_rel.is_empty() {
+        write_status(
+            dir_to_ublx,
+            &ZahirQueueStatus {
+                state: if budget_hit {
+                    ZahirQueueState::Partial
+                } else {
+                    ZahirQueueState::Complete
+                },
+                queued: 0,
+                done: 0,
+                budget_hit,
+            },
+        );
+        return;
+    }
+
+    let abs_paths: Vec<PathBuf> = selected_rel
+        .iter()
+        .map(|rel| {
+            let full = dir_to_ublx_abs.join(rel);
+            integrations::zarr_collapse_to_store_root_path_or_same(&full)
+        })
+        .collect();
+
+    let mut done = 0usize;
+    if ublx_opts.is_sequential_mode() {
+        let zahir_result = match integrations::run_zahir_batch(&abs_paths, ublx_opts) {
+            Ok(r) => r,
+            Err(e) => {
+                error!("{}", utils::NefaxZahirErrors::zahir_sequential_failed(&e));
+                utils::exit_error();
+            }
+        };
+        utils::write_zahir_failures_to_log_error(dir_to_ublx, &zahir_result);
+        let map = integrations::get_zahir_output_by_path(&zahir_result, Some(dir_to_ublx_abs));
+        for (rel, output) in &map {
+            if let Err(e) =
+                db_ops::patch_live_snapshot_zahir_json(&db_path, dir_to_ublx, rel, output)
+            {
+                error!("failed to patch zahir_json for {rel}: {e}");
+            }
+            done += 1;
+            write_status(
+                dir_to_ublx,
+                &ZahirQueueStatus {
+                    state: ZahirQueueState::Running,
+                    queued: selected_rel.len(),
+                    done,
+                    budget_hit,
+                },
+            );
         }
-        Some(dir_to_ublx_abs.join(path))
-    };
-    if entries.len() >= PARALLEL.paths_needing_zahir {
-        entries.par_iter().filter_map(filter_map).collect()
     } else {
-        entries.iter().filter_map(filter_map).collect()
+        let ublx_opts_for_zahir = ublx_opts.clone();
+        let (path_tx, path_rx) = mpsc::channel();
+        let (output_tx, output_rx) = mpsc::channel();
+        let zahir_handle = std::thread::spawn(move || {
+            let output_sink = integrations::ZahirOutputSink::Channel(output_tx);
+            integrations::run_zahir_from_stream(&path_rx, &ublx_opts_for_zahir, &output_sink)
+        });
+        for p in &abs_paths {
+            let _ = path_tx.send(p.to_string_lossy().into_owned());
+        }
+        drop(path_tx);
+        while let Ok((path_abs, output)) = output_rx.recv() {
+            patch_output(dir_to_ublx, dir_to_ublx_abs, &db_path, &path_abs, &output);
+            done += 1;
+            write_status(
+                dir_to_ublx,
+                &ZahirQueueStatus {
+                    state: ZahirQueueState::Running,
+                    queued: selected_rel.len(),
+                    done,
+                    budget_hit,
+                },
+            );
+        }
+        match zahir_handle.join() {
+            Ok(Ok(r)) => {
+                utils::write_zahir_failures_to_log_error(dir_to_ublx, &r);
+            }
+            Ok(Err(e)) => {
+                error!("{}", utils::NefaxZahirErrors::zahir_stream_failed(&e));
+                utils::exit_error();
+            }
+            Err(_) => {
+                error!("{}", utils::NefaxZahirErrors::ZAHIR_THREAD_PANICKED);
+                utils::exit_error();
+            }
+        }
     }
+
+    write_status(
+        dir_to_ublx,
+        &ZahirQueueStatus {
+            state: if budget_hit {
+                ZahirQueueState::Partial
+            } else {
+                ZahirQueueState::Complete
+            },
+            queued: selected_rel.len(),
+            done,
+            budget_hit,
+        },
+    );
 }
 
-/// True when `enable_enhance_all` just flipped to `true` vs the value that was in the config cache before this process applied the merged overlay (see [`UblxOpts::enable_enhance_all_cache_before_apply`]).
-#[must_use]
-pub fn should_force_full_zahir(ublx_opts: &UblxOpts) -> bool {
-    if !ublx_opts.enable_enhance_all {
-        return false;
-    }
-    let prev = ublx_opts
-        .enable_enhance_all_cache_before_apply
-        .unwrap_or(false);
-    ublx_opts.enable_enhance_all && !prev
-}
-
-/// Run the index → zahir pipeline. Mode (sequential vs stream) is derived from [`UblxOpts`].
+/// Run the index → path catalog → auto-Zahir pipeline.
 /// Returns (added, modified, removed) counts for this run.
 ///
 /// # Errors
@@ -170,27 +300,9 @@ pub fn run(
     prior_nefax: Option<&integrations::NefaxResult>,
 ) -> io::Result<(usize, usize, usize)> {
     let db_path = UblxPaths::new(dir_to_ublx).db();
-    // No real indexed paths yet but a leftover `.nefaxer` lets nefax match disk → empty diff (0/0/0) and a stuck first-run TUI.
     if !db_ops::snapshot_has_indexed_paths(&db_path) {
         let _ = db_ops::UblxCleanup::delete_nefaxer_files(dir_to_ublx);
     }
-    let mode = RunMode::from_opts(ublx_opts);
-    match mode {
-        RunMode::Sequential => run_sequential(dir_to_ublx, ublx_opts, prior_nefax),
-        RunMode::Stream => run_stream(dir_to_ublx, ublx_opts, prior_nefax),
-    }
-}
-
-/// Run nefax, then batch zahir on paths that need it, then write the snapshot DB.
-///
-/// # Errors
-///
-/// Returns [`std::io::Error`] only if a propagated I/O error occurs; most failures log and exit the process instead.
-pub fn run_sequential(
-    dir_to_ublx: &Path,
-    ublx_opts: &UblxOpts,
-    prior_nefax: Option<&integrations::NefaxResult>,
-) -> io::Result<(usize, usize, usize)> {
     let (dir_to_ublx_abs, prior_zahir_json, prior_category) = pre_run_setup(dir_to_ublx);
     let (nefax, diff) = run_nefax_exiting::<fn(&integrations::NefaxEntry)>(
         dir_to_ublx,
@@ -208,46 +320,67 @@ pub fn run_sequential(
         diff.removed.len(),
         diff.modified.len()
     );
-    let force_full = should_force_full_zahir(ublx_opts);
-    let path_list = paths_needing_zahir(
-        &nefax,
-        prior_nefax,
-        &dir_to_ublx_abs,
-        ublx_opts,
-        force_full,
-        &prior_zahir_json,
-    );
 
-    debug!(
-        "zahir running on {} paths (force_full={force_full})",
-        path_list.len()
-    );
-
-    let zahir_result = match integrations::run_zahir_batch(&path_list, ublx_opts) {
-        Ok(r) => r,
-        Err(e) => {
-            error!("{}", utils::NefaxZahirErrors::zahir_sequential_failed(&e));
-            utils::exit_error();
-        }
-    };
-    utils::write_zahir_failures_to_log_error(dir_to_ublx, &zahir_result);
     let batch_zahir = batch_zahir_predicate(ublx_opts);
     let prior_ctx = snapshot_prior_ctx(&prior_zahir_json, &prior_category, &batch_zahir);
-    if let Err(e) = db_ops::write_snapshot_to_db(
+    if let Err(e) = db_ops::write_path_catalog_to_db(
         dir_to_ublx,
         &nefax,
-        Some(&zahir_result),
         &diff,
         &ublx_opts.to_ublx_settings(),
         &prior_ctx,
     ) {
-        error!("failed to write snapshot: {e}");
+        error!("failed to write path catalog: {e}");
         utils::exit_error();
     }
+
+    write_status(
+        dir_to_ublx,
+        &ZahirQueueStatus {
+            state: ZahirQueueState::Running,
+            queued: 0,
+            done: 0,
+            budget_hit: false,
+        },
+    );
+
+    let ctx = AutoZahirCtx {
+        dir_to_ublx_abs: dir_to_ublx_abs.as_path(),
+        ublx_opts,
+        prior_nefax,
+        prior_zahir_json: &prior_zahir_json,
+    };
+    let selection = select_auto_zahir(auto_zahir_candidates(&nefax, &ctx));
+    debug!(
+        "auto-Zahir on {} paths (budget_hit={}, bytes={})",
+        selection.rel_paths.len(),
+        selection.budget_hit,
+        selection.selected_bytes
+    );
+    run_auto_zahir_and_patch(
+        dir_to_ublx,
+        &dir_to_ublx_abs,
+        ublx_opts,
+        &selection.rel_paths,
+        selection.budget_hit,
+    );
     Ok((diff.added.len(), diff.modified.len(), diff.removed.len()))
 }
 
-/// Run nefax with streaming zahir output, then write the snapshot DB from the streamed channel.
+/// Sequential path kept for callers; both modes now share catalog-first + auto-Zahir.
+///
+/// # Errors
+///
+/// Returns [`std::io::Error`] only if a propagated I/O error occurs; most failures log and exit the process instead.
+pub fn run_sequential(
+    dir_to_ublx: &Path,
+    ublx_opts: &UblxOpts,
+    prior_nefax: Option<&integrations::NefaxResult>,
+) -> io::Result<(usize, usize, usize)> {
+    run(dir_to_ublx, ublx_opts, prior_nefax)
+}
+
+/// Stream path kept for callers; both modes now share catalog-first + auto-Zahir.
 ///
 /// # Errors
 ///
@@ -257,77 +390,5 @@ pub fn run_stream(
     ublx_opts: &UblxOpts,
     prior_nefax: Option<&integrations::NefaxResult>,
 ) -> io::Result<(usize, usize, usize)> {
-    let (dir_to_ublx_abs, prior_zahir_json, prior_category) = pre_run_setup(dir_to_ublx);
-
-    let ublx_opts_for_zahir = ublx_opts.clone();
-    let force_full = should_force_full_zahir(ublx_opts);
-    let (path_tx, path_rx) = mpsc::channel();
-    let (output_tx, output_rx) = mpsc::channel();
-    let zahir_handle = std::thread::spawn(move || {
-        let output_sink = integrations::ZahirOutputSink::Channel(output_tx);
-        integrations::run_zahir_from_stream(&path_rx, &ublx_opts_for_zahir, &output_sink)
-    });
-    let batch_zahir_ctx = BatchZahirCtx {
-        dir_to_ublx_abs: dir_to_ublx_abs.as_path(),
-        ublx_opts,
-        force_full_zahir: force_full,
-        prior_nefax,
-        prior_zahir_json: &prior_zahir_json,
-    };
-    let zahir_stream_seen = std::sync::Mutex::new(HashSet::new());
-    let on_entry = |e: &integrations::NefaxEntry| {
-        if !entry_should_batch_zahir(&batch_zahir_ctx, &e.path, e.size, e.mtime_ns) {
-            return;
-        }
-        let full = dir_to_ublx_abs.join(&e.path);
-        let full = integrations::zarr_collapse_to_store_root_path_or_same(&full);
-        let s = full.to_string_lossy().into_owned();
-        if let Ok(mut g) = zahir_stream_seen.lock()
-            && g.insert(s.clone())
-        {
-            let _ = path_tx.send(s);
-        }
-    };
-    let (nefax, diff) =
-        match integrations::run_nefaxer(dir_to_ublx, ublx_opts, prior_nefax, Some(on_entry)) {
-            Ok(result) => result,
-            Err(e) => {
-                drop(path_tx);
-                let _ = zahir_handle.join();
-                on_nefax_error(dir_to_ublx, &e);
-            }
-        };
-    let nefax = integrations::nefax_collapse_zarr_inners(nefax);
-    let diff = integrations::nefax_diff_collapse_zarr_inners(diff);
-
-    drop(path_tx);
-    debug!("indexed {} paths (streaming)", nefax.len());
-    let batch_zahir = batch_zahir_predicate(ublx_opts);
-    let prior_ctx = snapshot_prior_ctx(&prior_zahir_json, &prior_category, &batch_zahir);
-    if let Err(e) = db_ops::write_snapshot_to_db_streaming(
-        dir_to_ublx,
-        &nefax,
-        &diff,
-        &ublx_opts.to_ublx_settings(),
-        &output_rx,
-        &prior_ctx,
-    ) {
-        error!("failed to write snapshot: {e}");
-        utils::exit_error();
-    }
-
-    match zahir_handle.join() {
-        Ok(Ok(r)) => {
-            utils::write_zahir_failures_to_log_error(dir_to_ublx, &r);
-        }
-        Ok(Err(e)) => {
-            error!("{}", utils::NefaxZahirErrors::zahir_stream_failed(&e));
-            utils::exit_error();
-        }
-        Err(_) => {
-            error!("{}", utils::NefaxZahirErrors::ZAHIR_THREAD_PANICKED);
-            utils::exit_error();
-        }
-    }
-    Ok((diff.added.len(), diff.modified.len(), diff.removed.len()))
+    run(dir_to_ublx, ublx_opts, prior_nefax)
 }

@@ -191,6 +191,7 @@ fn emit_entry_detail(row: &EntryRow, include_zahir: bool, json: bool) -> Result<
         println!("path:     {}", row.path);
         println!("category: {}", row.category);
         println!("size:     {} ({})", row.size, format_bytes(row.size));
+        println!("zahir:    {}", if row.has_zahir { "yes" } else { "no" });
         if let Some(ns) = row.mtime_ns {
             println!("mtime:    {}", format_timestamp_ns(ns));
         }
@@ -211,12 +212,13 @@ fn emit_entries(rows: &[EntryRow], json: bool) -> Result<(), anyhow::Error> {
     if json {
         return emit_json(rows);
     }
-    println!("{:<12} {:>10}  PATH", "CATEGORY", "SIZE");
+    println!("{:<12} {:>10}  {:<5}  PATH", "CATEGORY", "SIZE", "ZAHIR");
     for r in rows {
         println!(
-            "{:<12} {:>10}  {}",
+            "{:<12} {:>10}  {:<5}  {}",
             truncate(&r.category, 12),
             format_bytes(r.size),
+            if r.has_zahir { "yes" } else { "no" },
             r.path
         );
     }
@@ -228,12 +230,13 @@ fn emit_entry_page(page: &EntryListPage, json: bool) -> Result<(), anyhow::Error
     if json {
         return emit_json(page);
     }
-    println!("{:<12} {:>10}  PATH", "CATEGORY", "SIZE");
+    println!("{:<12} {:>10}  {:<5}  PATH", "CATEGORY", "SIZE", "ZAHIR");
     for r in &page.entries {
         println!(
-            "{:<12} {:>10}  {}",
+            "{:<12} {:>10}  {:<5}  {}",
             truncate(&r.category, 12),
             format_bytes(r.size),
+            if r.has_zahir { "yes" } else { "no" },
             r.path
         );
     }

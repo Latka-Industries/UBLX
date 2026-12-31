@@ -17,6 +17,8 @@ pub mod read;
 pub mod settings;
 pub mod util;
 pub mod zahir;
+pub mod zahir_run;
+pub mod zahir_status;
 
 pub use nefax::{NefaxDiff, NefaxPathMeta, NefaxResult};
 pub use paths::{
@@ -36,4 +38,13 @@ pub use zahir::{
     ZahirFT, ZahirOutput, ZahirResult, file_type_from_metadata_name, get_zahir_output_by_path,
     zahir_metadata_name_from_indexed_file, zahir_metadata_name_from_path_hint,
     zahir_output_to_json, zahir_output_to_json_for_path,
+};
+pub use zahir_run::{
+    AUTO_ZAHIR_BUDGET_BYTES, AUTO_ZAHIR_BUDGET_FILES, AUTO_ZAHIR_TEXT_MIN_BYTES,
+    AutoZahirCandidate, AutoZahirSelection, auto_zahir_priority_tier, kind_size_auto_zahir,
+    select_auto_zahir,
+};
+pub use zahir_status::{
+    ZahirQueueState, ZahirQueueStatus, load_zahir_status, write_zahir_status, zahir_status_path,
+    zahir_status_path_for_db,
 };

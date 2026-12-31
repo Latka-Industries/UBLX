@@ -9,7 +9,7 @@ use ratatui::prelude::CrosstermBackend;
 
 use crate::app::{RunUblxParams, load_snapshot_for_tui};
 use crate::config::{LayoutOverlay, UblxOpts};
-use crate::engine::{db_ops, orchestrator};
+use crate::engine::db_ops;
 use crate::handlers::{reapply_terminal_after_editor, spawn_snapshot_from_dir_db};
 use crate::layout::setup;
 use crate::modules;
@@ -276,11 +276,6 @@ fn handle_snapshot_request(
 ) {
     if !state.snapshot_bg.requested {
         return;
-    }
-    if orchestrator::should_force_full_zahir(ublx_opts)
-        && !state.session.reload.force_full_enhance_toast_shown
-    {
-        params.startup.pending_force_full_enhance_toast = true;
     }
     spawn_snapshot_from_dir_db(
         &params.dir_to_ublx,

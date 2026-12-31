@@ -386,6 +386,78 @@ pub fn write_snapshot_to_db_streaming(
     Ok(())
 }
 
+/// Write the path catalog (nefax rows + prior Zahir JSON) and rename tmp → live `.ublx`.
+/// Auto-Zahir patches the live DB afterwards so query/TUI can read paths immediately.
+///
+/// # Errors
+///
+/// Returns [`anyhow::Error`] on `SQLite` I/O, query/prepare errors, or filesystem errors when replacing the DB file.
+pub fn write_path_catalog_to_db(
+    dir_to_ublx: &Path,
+    nefax: &NefaxResult,
+    diff: &NefaxDiff,
+    settings: &UblxSettings,
+    prior: &SnapshotPriorContext<'_>,
+) -> Result<(), anyhow::Error> {
+    let dir_to_ublx_abs = util::canonicalize_dir_to_ublx(dir_to_ublx);
+    let ublx_paths = UblxPaths::new(dir_to_ublx);
+    let tmp_path = ublx_paths.tmp();
+    let db_path = ublx_paths.db();
+
+    debug!(
+        "snapshot DB (path catalog): tmp={} final={} nefax_paths={}",
+        tmp_path.display(),
+        db_path.display(),
+        nefax.len()
+    );
+
+    let mut conn = Connection::open(&tmp_path)?;
+    conn.busy_timeout(Duration::from_secs(5))?;
+    conn.execute_batch(&UblxDbSchema::create_ublx_db_sql())?;
+    apply_wal_for_snapshot_tmp(&conn)?;
+
+    in_transaction(&mut conn, |tx| {
+        let mut insert_stmt = tx.prepare(UblxDbStatements::INSERT_SNAPSHOT)?;
+        db_ops_utils::insert_nefax_only_into_snapshot(
+            &mut insert_stmt,
+            nefax,
+            &dir_to_ublx_abs,
+            Some(&ublx_paths),
+            prior,
+        )?;
+        Ok(())
+    })?;
+
+    write_settings_copy_previous_write_delta_log(&mut conn, &db_path, settings, nefax, diff)?;
+    finalize_snapshot_tmp_before_rename(&conn)?;
+    drop(conn);
+    strip_tmp_wal_shm_best_effort(&ublx_paths);
+
+    if db_path.exists() {
+        fs::remove_file(&db_path)?;
+    }
+    fs::rename(&tmp_path, &db_path)?;
+    debug!(
+        "snapshot DB (path catalog): committed {}",
+        db_path.display()
+    );
+    Ok(())
+}
+
+/// Patch one live snapshot row with Zahir JSON (auto-Zahir or manual Enhance).
+///
+/// # Errors
+///
+/// Returns [`anyhow::Error`] on `SQLite` errors or JSON serialization failure.
+pub fn patch_live_snapshot_zahir_json(
+    db_path: &Path,
+    dir_to_ublx: &Path,
+    path_rel: &str,
+    output: &ZahirOutput,
+) -> Result<(), anyhow::Error> {
+    update_snapshot_zahir_for_path(db_path, dir_to_ublx, path_rel, output)
+}
+
 fn write_settings(conn: &Connection, s: &UblxSettings) -> Result<(), anyhow::Error> {
     conn.execute(
         UblxDbStatements::INSERT_SETTINGS,
@@ -793,6 +865,7 @@ pub fn update_snapshot_zahir_for_path(
     output: &ZahirOutput,
 ) -> Result<(), anyhow::Error> {
     let conn = Connection::open(db_path)?;
+    conn.busy_timeout(Duration::from_secs(5))?;
     let full_path = dir_to_ublx.join(path_rel);
     let zahir_json = zahir::zahir_output_to_json_for_path(Some(output), &full_path, path_rel);
     conn.execute(

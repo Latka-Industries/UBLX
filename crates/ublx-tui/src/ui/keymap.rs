@@ -89,7 +89,7 @@ pub enum UblxAction {
     ThemeSelector,
     /// Open the active Settings file in $EDITOR / `editor_path` (plain `e`).
     OpenConfigInEditor,
-    /// Reload hot-reloadable config (theme, layout, `enable_enhance_all`, hash, `show_hidden`, etc.) from disk (Command Mode: Ctrl+A, then r).
+    /// Reload hot-reloadable config (theme, layout, hash, `show_hidden`, etc.) from disk (Command Mode: Ctrl+A, then r).
     ReloadConfig,
     /// Export Zahir JSON files to `ublx-export/` (same as `ublx -x`; Command Mode: Ctrl+A, then x).
     ExportZahirJson,
