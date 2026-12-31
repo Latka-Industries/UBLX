@@ -12,6 +12,7 @@ use crate::db_ops::UblxDbStatements;
 use crate::open::open_catalog_for_read;
 use crate::paths::UblxPaths;
 use crate::util::normalize_snapshot_rel_path_str;
+use crate::zarr::collapse_zarr_path_mtimes;
 
 /// Agent JSON contract version for 0.4.0 (`schema_version`).
 pub const SCHEMA_VERSION: u32 = 1;
@@ -124,6 +125,8 @@ pub fn tree_newer_than_catalog(dir: &Path, conn: &Connection, opts: &WalkOpts) -
     if walk_indexable_paths(dir, dir, opts, &mut seen).is_err() {
         return true;
     }
+    // Snapshot stores one collapsed row per `*.zarr` store; inners must use that same identity.
+    let seen = collapse_zarr_path_mtimes(seen);
     if seen.len() != catalog.len() {
         return true;
     }
@@ -341,5 +344,88 @@ mod tests {
         assert!(pattern_matches_segment("target", "target"));
         assert!(is_os_junk_name(".DS_Store"));
         assert!(is_os_junk_name("._Icon"));
+    }
+
+    fn unique_tmp(prefix: &str) -> std::path::PathBuf {
+        let tmp = std::env::temp_dir().join(format!(
+            "{prefix}_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("unix epoch")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&tmp).unwrap();
+        tmp
+    }
+
+    fn collect_walk_mtimes(root: &Path, current: &Path, out: &mut HashMap<String, i64>) {
+        let entries = std::fs::read_dir(current).unwrap();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if name_excluded(name, &WalkOpts::defaults_for(root).exclude) {
+                continue;
+            }
+            let meta = std::fs::symlink_metadata(&path).unwrap();
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            let rel = relative_snapshot_path(root, &path);
+            out.insert(rel, mtime_ns_from_meta(&meta));
+            if meta.is_dir() {
+                collect_walk_mtimes(root, &path, out);
+            }
+        }
+    }
+
+    fn catalog_from_collapsed_walk(dir: &Path) -> Connection {
+        let mut seen = HashMap::new();
+        collect_walk_mtimes(dir, dir, &mut seen);
+        let collapsed = crate::zarr::collapse_zarr_path_mtimes(seen);
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE snapshot (
+                path TEXT PRIMARY KEY,
+                mtime_ns INTEGER,
+                zahir_json TEXT
+            );",
+        )
+        .unwrap();
+        for (path, mtime) in collapsed {
+            conn.execute(
+                "INSERT INTO snapshot (path, mtime_ns, zahir_json) VALUES (?1, ?2, '')",
+                rusqlite::params![path, mtime],
+            )
+            .unwrap();
+        }
+        conn
+    }
+
+    #[test]
+    fn freshness_false_when_catalog_matches_collapsed_zarr_store() {
+        let tmp = unique_tmp("ublx_fresh_zarr");
+        std::fs::write(tmp.join("keep.txt"), b"visible").unwrap();
+        std::fs::create_dir_all(tmp.join("grid.zarr").join("c")).unwrap();
+        std::fs::write(tmp.join("grid.zarr").join("zarr.json"), b"{}").unwrap();
+        std::fs::write(tmp.join("grid.zarr").join("c").join("0"), b"chunk").unwrap();
+
+        let conn = catalog_from_collapsed_walk(&tmp);
+        let opts = WalkOpts::defaults_for(&tmp);
+        assert!(
+            !tree_newer_than_catalog(&tmp, &conn, &opts),
+            "collapsed zarr snapshot should match the live tree"
+        );
+
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(tmp.join("grid.zarr").join("c").join("0"), b"changed-chunk").unwrap();
+        assert!(
+            tree_newer_than_catalog(&tmp, &conn, &opts),
+            "inner zarr change should mark the tree newer"
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }
