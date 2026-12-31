@@ -296,10 +296,18 @@ fn path_colored(target: &str) -> String {
 
 /// Build a logger for `--snapshot-only` without the TUI.
 ///
-/// Default filter is info. `RUST_LOG` overrides that default. Debug stays off unless requested.
+/// Default is pretty progress on stderr, with the logger at warn so Nefaxer info
+/// lines stay hidden. `RUST_LOG` restores the `[UBLX LEVEL target]` format and
+/// overrides the filter. Debug stays off unless requested.
 pub fn build_logger_snapshot_only_no_tui() {
-    init_cli_env_logger("info");
+    let pretty = rust_log_unset();
+    crate::snapshot_progress::set_pretty(pretty);
+    init_cli_env_logger(if pretty { "warn" } else { "info" });
     debug!("UBLX snapshot-only logger enabled");
+}
+
+fn rust_log_unset() -> bool {
+    std::env::var_os("RUST_LOG").is_none_or(|value| value.is_empty())
 }
 
 /// Logger for headless catalog subcommands.

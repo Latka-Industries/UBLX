@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use log::info;
 
@@ -48,6 +49,7 @@ pub struct ChildrenSnapshotPlan {
 pub struct BatchSnapshotReport {
     pub results: Vec<SnapshotRootResult>,
     pub skipped: Vec<SkippedChild>,
+    pub elapsed: Duration,
 }
 
 impl BatchSnapshotReport {
@@ -181,10 +183,13 @@ pub fn snapshot_one_root(dir: &Path) -> SnapshotRootResult {
                 SnapshotRootStatus::Refreshed
             },
         },
-        Err((root, error)) => SnapshotRootResult {
-            root,
-            status: SnapshotRootStatus::Failed { error },
-        },
+        Err((root, error)) => {
+            crate::snapshot_progress::failed_root(&root, &error);
+            SnapshotRootResult {
+                root,
+                status: SnapshotRootStatus::Failed { error },
+            }
+        }
     }
 }
 
@@ -216,7 +221,13 @@ fn snapshot_one_root_inner(dir: &Path) -> Result<(PathBuf, bool), (PathBuf, Stri
         &for_dir_config,
     );
     info!("batch snapshot root: {}", root.display());
-    if let Err(e) = run_snapshot_pipeline_headless(&root, &ublx_opts, prior_nefax.as_ref(), None) {
+    crate::snapshot_progress::begin_root(&root, created);
+    if let Err(e) = run_snapshot_pipeline_headless(
+        &root,
+        &ublx_opts,
+        prior_nefax.as_ref(),
+        Some(Instant::now()),
+    ) {
         return Err((root, e.to_string()));
     }
     if paths.toml_path().is_none()
@@ -231,34 +242,65 @@ fn snapshot_one_root_inner(dir: &Path) -> Result<(PathBuf, bool), (PathBuf, Stri
 /// Snapshot each root sequentially. A failed root is recorded; remaining roots still run.
 #[must_use]
 pub fn run_batch_snapshot(roots: &[PathBuf], skipped: Vec<SkippedChild>) -> BatchSnapshotReport {
+    let start = Instant::now();
+    crate::snapshot_progress::prepare_roots(roots);
     let mut results = Vec::with_capacity(roots.len());
     for root in roots {
         results.push(snapshot_one_root(root));
     }
-    BatchSnapshotReport { results, skipped }
+    BatchSnapshotReport {
+        results,
+        skipped,
+        elapsed: start.elapsed(),
+    }
 }
 
-/// Print per-root result lines and a created/refreshed/skipped/failed summary.
+/// Print skipped/failed roots and a short created/refreshed/skipped/failed summary.
+///
+/// Successful roots already appeared in progress, so they are not listed again.
 pub fn print_batch_snapshot_report(report: &BatchSnapshotReport) {
     for skipped in &report.skipped {
-        println!("{}: skipped", skipped.path.display());
+        println!("skipped  {}", skipped.path.display());
     }
-    for result in &report.results {
-        match &result.status {
-            SnapshotRootStatus::Created => println!("{}: created", result.root.display()),
-            SnapshotRootStatus::Refreshed => println!("{}: refreshed", result.root.display()),
-            SnapshotRootStatus::Failed { error } => {
-                println!("{}: failed: {error}", result.root.display());
+    if !crate::snapshot_progress::pretty_enabled() {
+        for result in &report.results {
+            if let SnapshotRootStatus::Failed { error } = &result.status {
+                println!("failed   {}  {error}", result.root.display());
             }
         }
     }
-    println!(
-        "summary: created={} refreshed={} skipped={} failed={}",
-        report.created_count(),
-        report.refreshed_count(),
-        report.skipped_count(),
-        report.failed_count()
-    );
+    println!("{}", batch_summary_line(report));
+    crate::snapshot_progress::finish_timing(report.elapsed);
+}
+
+fn batch_summary_line(report: &BatchSnapshotReport) -> String {
+    let mut parts = Vec::new();
+    let created = report.created_count();
+    let refreshed = report.refreshed_count();
+    let skipped = report.skipped_count();
+    let failed = report.failed_count();
+    if created > 0 {
+        parts.push(format!("{created} created"));
+    }
+    if refreshed > 0 {
+        parts.push(format!("{refreshed} refreshed"));
+    }
+    if skipped > 0 {
+        parts.push(format!("{skipped} skipped"));
+    }
+    if failed > 0 {
+        parts.push(format!("{failed} failed"));
+    }
+    let summary = if parts.is_empty() {
+        "0 catalogs".to_string()
+    } else {
+        parts.join(", ")
+    };
+    if crate::snapshot_progress::pretty_enabled() || report.elapsed.is_zero() {
+        summary
+    } else {
+        format!("{summary} in {:.2}s", report.elapsed.as_secs_f64())
+    }
 }
 
 #[cfg(test)]

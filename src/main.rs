@@ -17,10 +17,14 @@ use ublx::themes;
 use ublx::utils;
 
 /// When not headless, allocates a toast bumper and wires logging to it. Headless snapshot/export
-/// uses logging only (no TUI bumper).
-fn setup_bumper(headless_status: bool, dev: bool) -> Option<utils::BumperBuffer> {
+/// uses logging only (no TUI bumper). Snapshot-only defaults to pretty progress.
+fn setup_bumper(headless_status: bool, snapshot: bool, dev: bool) -> Option<utils::BumperBuffer> {
     if headless_status {
-        utils::build_logger_snapshot_only_no_tui();
+        if snapshot {
+            utils::build_logger_snapshot_only_no_tui();
+        } else {
+            utils::build_logger_cli_subcommand(log::LevelFilter::Info);
+        }
         None
     } else {
         let b = utils::BumperBuffer::new(config::TOAST_CONFIG.bumper_cap_for(dev));
@@ -86,6 +90,8 @@ fn setup_workspace_and_db(
 
     let paths = config::UblxPaths::new(&dir_to_ublx);
     let had_index_db_before_ensure = paths.db().exists();
+    ublx::snapshot_progress::prepare_roots(std::slice::from_ref(&dir_to_ublx));
+    ublx::snapshot_progress::begin_root(&dir_to_ublx, !had_index_db_before_ensure);
     let had_any_cached_db_before_this_root = config::has_any_cached_ublx_db();
 
     let db_path = utils::fatal_error_handler(
@@ -309,7 +315,11 @@ fn main() {
     }
 
     let start_time = headless_mode_flags.snapshot.then(Instant::now);
-    let bumper = setup_bumper(headless_mode_flags.is_headless(), args.dev);
+    let bumper = setup_bumper(
+        headless_mode_flags.is_headless(),
+        headless_mode_flags.snapshot,
+        args.dev,
+    );
     let (
         dir_to_ublx,
         paths,
@@ -353,4 +363,7 @@ fn main() {
         start_time,
         initial_prompt,
     });
+    if let Some(start) = start_time {
+        ublx::snapshot_progress::finish_timing(start.elapsed());
+    }
 }

@@ -27,12 +27,15 @@ pub fn run_snapshot_pipeline_headless(
         .post_run_cleanup()
         .map_err(|e| anyhow::anyhow!("failed to cleanup: {e}"))?;
     if let Some(t) = start_time {
+        let elapsed = t.elapsed();
         info!(
             "UBLX snapshot-only completed in {:.4?} seconds",
-            t.elapsed().as_secs_f64()
+            elapsed.as_secs_f64()
         );
+        crate::snapshot_progress::done();
     } else {
         info!("UBLX snapshot-only completed");
+        crate::snapshot_progress::done();
     }
     Ok(())
 }
