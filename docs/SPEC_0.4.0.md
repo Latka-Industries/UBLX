@@ -380,7 +380,8 @@ DB:
 
 TOML — rewrite global and local `ublx.toml` / `.ublx.toml`:
 
-- Drop `enable_enhance_all`, `ask_enhance_on_new_root`, `[[enhance_policy]]` if the built-in rule replaces it
+- Drop `enable_enhance_all` and `ask_enhance_on_new_root`; the built-in Zahir run rule replaces those global Enhance-as-setting keys
+- Keep subtree `[[enhance_policy]]`; `manual` still skips auto-Zahir for that prefix
 - Keep theme, layout, hash, hidden files, user `exclude`, and other still-valid keys
 - Do **not** copy built-in excludes into the file
 
