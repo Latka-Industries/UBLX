@@ -72,6 +72,7 @@ impl ViewData {
     }
 
     /// Iterate over content rows. For [`ViewContents::SnapshotIndices`], pass `Some(all_rows)`; for [`ViewContents::DeltaRows`], pass `None`.
+    #[must_use = "the iterator yields this view's content rows"]
     pub fn iter_contents<'a>(
         &'a self,
         all_rows: Option<&'a [TuiRow]>,

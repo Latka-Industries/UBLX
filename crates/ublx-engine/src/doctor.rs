@@ -31,6 +31,7 @@ pub enum Status {
 }
 
 impl Status {
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Pass => "PASS",
@@ -147,6 +148,7 @@ fn report_blocked_by_snapshot(catalog_paths: &CatalogPaths) -> DoctorReport {
     report
 }
 
+#[must_use]
 pub fn diagnose_with_paths(catalog_paths: &CatalogPaths) -> DoctorReport {
     let mut report = DoctorReport::new(catalog_paths);
     check_paths_and_artifacts(&mut report, catalog_paths);
