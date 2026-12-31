@@ -1,0 +1,23 @@
+[package]
+name = "ublx-theme"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Named palettes, color helpers, and CSS tokens for UBLX."
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/ublx-theme"
+readme = "README.md"
+keywords = ["theme", "palette", "ublx"]
+categories = ["command-line-utilities", "visualization"]
+
+[features]
+default = []
+tui = ["dep:ratatui"]
+
+[dependencies]
+ratatui = { version = "0.30", optional = true }
+serde = { version = "1.0", features = ["derive"] }
+syntect = "5.3.0"

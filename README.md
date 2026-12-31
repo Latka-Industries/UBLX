@@ -32,7 +32,7 @@ cargo install ublx --features ui       # + serve + embedded Leptos SPA
 cargo install ublx --no-default-features --features serve   # serve/query without TUI
 ```
 
-Default crates.io install is TUI + catalog CLI. `serve` / `ui` are opt-in; `ui` implies `serve`. Catalog path resolve, SQLite ops, and headless open/read live in the internal `ublx-catalog` workspace crate — one published `ublx` binary.
+Default crates.io install is TUI + catalog CLI. `serve` / `ui` are opt-in; `ui` implies `serve`. Internal `ublx-*` workspace crates exist so `ublx` can be published; their versions match `ublx`. One published `ublx` binary.
 
 ## Quick start
 

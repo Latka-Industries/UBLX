@@ -413,12 +413,17 @@ impl UblxDbCategory {
         fs::metadata(path_ref).is_ok_and(|m| m.is_dir())
     }
 
-    /// Last path segment is `*.zarr` (Zarr store folder on disk).
+    /// Last path segment is `*.zarr` (Zarr store folder on disk), ASCII case-insensitive.
     #[inline]
     fn is_zarr_store_directory(path_ref: &Path) -> bool {
         path_ref
             .file_name()
             .and_then(|n| n.to_str())
-            .is_some_and(|n| n.ends_with(".zarr"))
+            .is_some_and(|n| {
+                crate::name_has_suffix_ignore_ascii_case(
+                    n,
+                    zahirscan::utils::zarr_paths::ZARR_EXTENSION,
+                )
+            })
     }
 }

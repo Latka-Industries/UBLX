@@ -8,15 +8,16 @@ rust = { version = "1.95", targets = "wasm32-unknown-unknown" }
 description = "fmt + clippy for default, serve, ui, and serve-without-tui"
 run = [
   "cargo fmt --all",
-  "cargo clippy -- -D warnings",
-  "cargo clippy --features serve -- -D warnings",
-  "cargo clippy --features ui -- -D warnings",
-  "cargo clippy --no-default-features --features serve -- -D warnings",
+  "cargo clippy -p ublx -- -D warnings",
+  "cargo clippy -p ublx --features serve -- -D warnings",
+  "cargo clippy -p ublx --features ui -- -D warnings",
+  "cargo clippy -p ublx --no-default-features --features serve -- -D warnings",
+  "cargo clippy -p ublx-theme -p ublx-config -p ublx-engine -p ublx-preview -p ublx-serve -p ublx-tui -p ublx-catalog --all-targets -- -D warnings",
 ]
 
 [tasks.test]
 description = "Run cargo test (src unit tests + thin tests/suite CLI/frame smoke)"
-run = "cargo test"
+run = "cargo test --workspace --exclude ublx-web"
 
 [tasks.tublx]
 description = "Run ublx headless (--snapshot-only, no TUI)"

@@ -307,6 +307,7 @@ fn snapshot_only_fresh_toml_does_not_include_default_excludes() {
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
+#[cfg(feature = "tui")]
 #[test]
 fn draw_one_snapshot_frame_renders_main_chrome() {
     use ratatui::Terminal;

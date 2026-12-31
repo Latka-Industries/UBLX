@@ -71,6 +71,38 @@ pub fn snapshot_rel_path_buf(path_str: &str) -> PathBuf {
     PathBuf::from(normalize_snapshot_rel_path_str(path_str))
 }
 
+/// True when `name` ends with `suffix`, ASCII case-insensitive.
+///
+/// Use this for directory suffixes and compound extensions (`store.Zarr`, `mod.D.TS`)
+/// where [`Path::extension`] is the wrong tool.
+#[must_use]
+pub fn name_has_suffix_ignore_ascii_case(name: &str, suffix: &str) -> bool {
+    name.len() >= suffix.len()
+        && name.as_bytes()[name.len() - suffix.len()..].eq_ignore_ascii_case(suffix.as_bytes())
+}
+
+/// True when `haystack` contains `needle`, ASCII case-insensitive.
+#[must_use]
+pub fn str_contains_ignore_ascii_case(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    haystack
+        .as_bytes()
+        .windows(needle.len())
+        .any(|window| window.eq_ignore_ascii_case(needle.as_bytes()))
+}
+
+/// True when the last path segment of `path` ends with `suffix`, ASCII case-insensitive.
+///
+/// Trailing `/` or `\` is ignored so `store.Zarr/` still matches `.zarr`.
+#[must_use]
+pub fn path_last_segment_has_suffix_ignore_ascii_case(path: &str, suffix: &str) -> bool {
+    let trimmed = path.trim_end_matches(['/', '\\']);
+    let name = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed);
+    name_has_suffix_ignore_ascii_case(name, suffix)
+}
+
 /// Current Unix timestamp in nanoseconds (`delta_log.created_ns`).
 #[must_use]
 pub fn get_created_ns() -> i64 {
@@ -79,4 +111,52 @@ pub fn get_created_ns() -> i64 {
         .unwrap_or_default()
         .as_nanos();
     i64::try_from(nanos).unwrap_or(i64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        name_has_suffix_ignore_ascii_case, path_last_segment_has_suffix_ignore_ascii_case,
+        str_contains_ignore_ascii_case,
+    };
+
+    #[test]
+    fn suffix_match_is_ascii_case_insensitive() {
+        assert!(name_has_suffix_ignore_ascii_case("store.zarr", ".zarr"));
+        assert!(name_has_suffix_ignore_ascii_case("store.Zarr", ".zarr"));
+        assert!(name_has_suffix_ignore_ascii_case("mod.D.TS", ".d.ts"));
+        assert!(!name_has_suffix_ignore_ascii_case(
+            "store.zarr.bak",
+            ".zarr"
+        ));
+        assert!(!name_has_suffix_ignore_ascii_case("zarr", ".zarr"));
+    }
+
+    #[test]
+    fn last_segment_suffix_ignores_parents_and_trailing_slash() {
+        assert!(path_last_segment_has_suffix_ignore_ascii_case(
+            "data/store.Zarr/",
+            ".zarr"
+        ));
+        assert!(path_last_segment_has_suffix_ignore_ascii_case(
+            r"data\store.ZARR",
+            ".zarr"
+        ));
+        assert!(!path_last_segment_has_suffix_ignore_ascii_case(
+            "data/store.Zarr/array/0",
+            ".zarr"
+        ));
+    }
+
+    #[test]
+    fn contains_match_is_ascii_case_insensitive() {
+        assert!(str_contains_ignore_ascii_case(
+            "data/store.Zarr/array/0",
+            ".zarr"
+        ));
+        assert!(!str_contains_ignore_ascii_case(
+            "data/store/array/0",
+            ".zarr"
+        ));
+    }
 }

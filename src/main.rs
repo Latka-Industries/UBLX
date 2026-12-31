@@ -8,8 +8,11 @@ use ublx::cli;
 use ublx::cli_parser;
 use ublx::config;
 use ublx::engine::db_ops;
+#[cfg(feature = "tui")]
 use ublx::handlers;
 use ublx::integrations::{NefaxResult, load_prior_nefax_or_exit};
+#[cfg(not(feature = "tui"))]
+use ublx::snapshot_pipeline;
 use ublx::themes;
 use ublx::utils;
 
@@ -198,7 +201,7 @@ fn run_app_and_postprocess(inv: RunAppInvocation<'_>) {
     }
     if snapshot {
         utils::fatal_error_handler(
-            handlers::run_snapshot_pipeline_headless(
+            snapshot_pipeline::run_snapshot_pipeline_headless(
                 inv.dir_to_ublx,
                 inv.ublx_opts,
                 inv.prior_nefax_owned.as_ref(),

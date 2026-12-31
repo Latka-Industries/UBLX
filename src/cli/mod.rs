@@ -7,10 +7,8 @@ mod doctor;
 mod output;
 mod query;
 mod remote;
-#[cfg(feature = "serve")]
-mod serve;
-#[cfg(feature = "serve")]
-mod settings_api;
+#[cfg(feature = "ui")]
+pub(crate) mod web_embed;
 
 /// Catalog resolve/open lives in `ublx-catalog` (THI-155 Phase 2); kept here as `cli::catalog`.
 pub use ublx_catalog::open as catalog;
@@ -38,6 +36,42 @@ pub fn run(command: &Commands) -> Result<(), anyhow::Error> {
         Commands::Query(args) => query::run(args),
         Commands::Doctor(args) => doctor::run(args),
         #[cfg(feature = "serve")]
-        Commands::Serve(args) => serve::run(args),
+        Commands::Serve(args) => {
+            let mount = static_mount();
+            ublx_serve::run(args, mount)
+        }
+    }
+}
+
+#[cfg(feature = "serve")]
+fn static_mount() -> panza::StaticMount {
+    #[cfg(feature = "ui")]
+    {
+        use log::{info, warn};
+        use std::path::PathBuf;
+        if let Some(dir) = std::env::var_os("UBLX_WEB_DIST").map(PathBuf::from) {
+            if !dir.join("index.html").is_file() {
+                warn!(
+                    "UBLX_WEB_DIST={}/index.html missing — run crates/ublx-web/build.sh",
+                    dir.display()
+                );
+            } else {
+                info!("serve UI static mount (Dir): {}", dir.display());
+            }
+            return panza::StaticMount::Dir(dir);
+        }
+        let assets = web_embed::embedded_assets();
+        if assets.contains_key("index.html") {
+            info!("serve UI static mount (Embedded): {} assets", assets.len());
+        } else {
+            warn!(
+                "feature `ui` Embedded map has no index.html — rebuild after crates/ublx-web/build.sh"
+            );
+        }
+        panza::StaticMount::Embedded(assets)
+    }
+    #[cfg(not(feature = "ui"))]
+    {
+        panza::StaticMount::None
     }
 }

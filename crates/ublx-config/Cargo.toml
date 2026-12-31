@@ -1,0 +1,31 @@
+[package]
+name = "ublx-config"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "TOML config, paths, and options for UBLX."
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/ublx-config"
+readme = "README.md"
+keywords = ["config", "toml", "ublx"]
+categories = ["command-line-utilities", "config"]
+
+[features]
+default = []
+tui = ["dep:ratatui", "dep:tui-logger", "dep:ublx-theme", "ublx-theme/tui"]
+
+[dependencies]
+anyhow = "1.0.104"
+env_logger = "0.11.9"
+log = "0.4.31"
+nefaxer = "0.1.12"
+serde = { version = "1.0", features = ["derive"] }
+toml = "1.1.2"
+ublx-catalog = { path = "../ublx-catalog", version = "0.3.2" }
+ublx-theme = { path = "../ublx-theme", version = "0.3.2", optional = true }
+zahirscan = { version = "0.4.1", default-features = false }
+ratatui = { version = "0.30", optional = true }
+tui-logger = { version = "0.18.2", optional = true, features = ["crossterm"] }
