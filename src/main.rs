@@ -80,7 +80,7 @@ fn load_startup_db_data(
 fn setup_workspace_and_db(
     args: &cli_parser::Args,
 ) -> (PathBuf, config::UblxPaths, PathBuf, bool, bool) {
-    let dir_to_ublx = utils::validate_dir(&args.dir_to_ublx);
+    let dir_to_ublx = utils::validate_dir(&single_index_dir(args));
     utils::install_panic_hook_with_ublx_log(&dir_to_ublx);
     debug!("indexing directory: {}", dir_to_ublx.display());
 
@@ -174,6 +174,9 @@ fn run_app_and_postprocess(inv: RunAppInvocation<'_>) {
             "failed to write local config: {}",
         );
     }
+    if inv.headless.snapshot {
+        let _ = config::remember_indexed_root_path(inv.dir_to_ublx);
+    }
 }
 
 /// Headless-only dispatch when built without the `tui` feature (THI-213).
@@ -205,6 +208,7 @@ fn run_app_and_postprocess(inv: RunAppInvocation<'_>) {
                 "failed to write local config: {}",
             );
         }
+        let _ = config::remember_indexed_root_path(inv.dir_to_ublx);
     }
     if export {
         utils::fatal_error_handler(
@@ -212,6 +216,65 @@ fn run_app_and_postprocess(inv: RunAppInvocation<'_>) {
                 .map_err(|e| std::io::Error::other(e.to_string())),
             "{}",
         );
+    }
+}
+
+/// First positional DIR, or `.` when none were given.
+fn single_index_dir(args: &cli_parser::Args) -> PathBuf {
+    args.dir_to_ublx
+        .first()
+        .cloned()
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn is_batch_snapshot(args: &cli_parser::Args, flags: cli_parser::HeadlessModeFlags) -> bool {
+    flags.snapshot && (args.children.is_some() || args.dir_to_ublx.len() > 1)
+}
+
+/// Fail closed when TUI/web or export would otherwise open more than one catalog.
+fn batch_cli_error(
+    args: &cli_parser::Args,
+    flags: cli_parser::HeadlessModeFlags,
+) -> Option<String> {
+    if args.children.is_some() && !args.dir_to_ublx.is_empty() {
+        return Some(
+            "--children takes one DIR and cannot be combined with extra DIR arguments".to_string(),
+        );
+    }
+    if args.children.is_some() && !flags.snapshot {
+        return Some(
+            "--children requires --snapshot-only; TUI and web UI open one catalog at a time"
+                .to_string(),
+        );
+    }
+    if args.dir_to_ublx.len() > 1 && !flags.snapshot {
+        return Some(
+            "multiple DIR arguments require --snapshot-only; TUI and web UI open one catalog at a time"
+                .to_string(),
+        );
+    }
+    if flags.export && (args.children.is_some() || args.dir_to_ublx.len() > 1) {
+        return Some("--export applies to one catalog; pass a single DIR".to_string());
+    }
+    None
+}
+
+fn run_batch_snapshot_cli(args: &cli_parser::Args) {
+    let (roots, skipped) = if let Some(parent) = args.children.as_ref() {
+        match ublx::batch_snapshot::collect_children_snapshot_plan(parent) {
+            Ok(plan) => (plan.roots, plan.skipped),
+            Err(e) => {
+                eprintln!("error: {e}");
+                std::process::exit(1);
+            }
+        }
+    } else {
+        (args.dir_to_ublx.clone(), Vec::new())
+    };
+    let report = ublx::batch_snapshot::run_batch_snapshot(&roots, skipped);
+    ublx::batch_snapshot::print_batch_snapshot_report(&report);
+    if report.any_failed() {
+        std::process::exit(1);
     }
 }
 
@@ -235,6 +298,16 @@ fn main() {
     }
 
     let headless_mode_flags = cli_parser::headless_handler(&args.headless);
+    if let Some(err) = batch_cli_error(&args, headless_mode_flags) {
+        eprintln!("error: {err}");
+        std::process::exit(2);
+    }
+    if is_batch_snapshot(&args, headless_mode_flags) {
+        utils::build_logger_snapshot_only_no_tui();
+        run_batch_snapshot_cli(&args);
+        return;
+    }
+
     let start_time = headless_mode_flags.snapshot.then(Instant::now);
     let bumper = setup_bumper(headless_mode_flags.is_headless(), args.dev);
     let (

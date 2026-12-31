@@ -40,7 +40,7 @@ Default crates.io install is TUI + catalog CLI. `serve` / `ui` are opt-in; `ui` 
 ublx /path/to/your/project
 ```
 
-Headless index: `ublx --snapshot-only /path/to/project` · Full metadata: `ublx --full-snapshot`
+Headless index: `ublx --snapshot-only /path/to/project`. Batch several catalogs: `ublx --snapshot-only DIR [DIR…]` or `ublx --snapshot-only --children DIR` (immediate subdirs; skips hidden and artifact names).
 
 Catalog CLI (after an index exists):
 

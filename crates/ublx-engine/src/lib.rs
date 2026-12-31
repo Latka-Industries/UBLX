@@ -1,5 +1,6 @@
 //! Snapshot pipeline, Nefaxer/Zahir runners, file operations, and shared host utilities.
 
+pub mod batch_snapshot;
 pub mod db_ops;
 pub mod doctor;
 pub mod enhancer;
@@ -17,6 +18,7 @@ pub mod engine {
     pub use super::orchestrator;
 }
 
+pub use batch_snapshot::*;
 pub use snapshot_pipeline::*;
 pub use ublx_config as config;
 pub use ublx_theme as themes;

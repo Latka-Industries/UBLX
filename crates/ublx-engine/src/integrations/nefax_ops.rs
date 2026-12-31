@@ -68,15 +68,30 @@ where
     nefax_dir(dir_to_ublx, &nefax_opts, nefax, entry_callback)
 }
 
-/// Load prior Nefax at startup. Exits the process on DB error; returns `None` when no prior snapshot exists.
-#[must_use]
-pub fn load_prior_nefax_or_exit(dir_to_ublx: &Path, db_path: &Path) -> Option<NefaxResult> {
+/// Load prior Nefax without exiting. Returns `Ok(None)` when no prior snapshot exists.
+///
+/// # Errors
+///
+/// Returns the catalog error when the DB cannot be read.
+pub fn try_load_prior_nefax(
+    dir_to_ublx: &Path,
+    db_path: &Path,
+) -> anyhow::Result<Option<NefaxResult>> {
     match ublx_catalog::db_ops::load_nefax_from_db(dir_to_ublx, db_path) {
         Ok(Some(nefax)) => {
             debug!("loaded {} paths from snapshot", nefax.len());
-            Some(nefax)
+            Ok(Some(nefax))
         }
-        Ok(None) => None,
+        Ok(None) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Load prior Nefax at startup. Exits the process on DB error; returns `None` when no prior snapshot exists.
+#[must_use]
+pub fn load_prior_nefax_or_exit(dir_to_ublx: &Path, db_path: &Path) -> Option<NefaxResult> {
+    match try_load_prior_nefax(dir_to_ublx, db_path) {
+        Ok(nefax) => nefax,
         Err(e) => {
             error!("failed to load snapshot: {e}");
             crate::utils::exit_error();
