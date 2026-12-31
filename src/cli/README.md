@@ -10,13 +10,34 @@ Headless catalog subcommands — no ratatui / TUI deps.
 | **remote**       | HTTP client for `--url` / `UBLX_URL` (query + doctor → serve)                    |
 | **query**        | `ublx query` — list / filter / detail / delta / lenses (THI-153)                 |
 | **doctor**       | `ublx doctor` — PASS/WARN/FAIL report, `--fix`, snapshot lock (THI-154)          |
+| **roots**        | `ublx roots` — indexed roots with last snapshot, row count, and `has_zahir` (THI-946) |
 | **serve**        | `ublx serve` — local HTTP API via panza (THI-156); Cargo feature `serve` (opt-in; `ui` implies it) |
 
-Clap definitions live in `src/cli_parser.rs` (`Commands`, `QueryCli`, `DoctorCli`, `ServeCli`). `main` dispatches via `cli::run` when a subcommand is present; otherwise the existing TUI / `-s`/`-f`/`-x` path runs. Build with `--features serve` (or `ui`) to include the serve subcommand.
+Clap definitions live in `src/cli_parser.rs` (`Commands`, `QueryCli`, `DoctorCli`, `RootsCli`, `ServeCli`). `main` dispatches via `cli::run` when a subcommand is present; otherwise the existing TUI / `-s`/`-x` path runs. Build with `--features serve` (or `ui`) to include the serve subcommand.
 
-## Remote client (v0.1.14)
+Headless batch snapshot (no TUI): `ublx --snapshot-only DIR [DIR…]` or `ublx --snapshot-only --children DIR`. One folder → one ubli. `--children` snapshots each **immediate** subdirectory, skips hidden and default-exclude names, and does not snapshot `DIR` itself. Multiple `DIR`s or `--children` without `--snapshot-only` fail closed. `--export` applies to one catalog. A failed root does not stop the rest of the batch; the process exits non-zero if any root failed.
 
-`ublx query` and `ublx doctor` accept `--url <base>` (or env `UBLX_URL`). When set, `DIR` is ignored and the CLI talks to a running `ublx serve` over HTTP (same flags / table+JSON output).
+## Agent JSON (`schema_version` 1)
+
+CLI `--json` is pretty-printed UTF-8. Every agent object includes **`schema_version`: `1`**. Adding a field is allowed; renaming or removing a locked field needs a version bump.
+
+Agent loop: `roots` → `doctor` → `ublx --snapshot-only DIR` if `tree_newer_than_db` or the snapshot is stale → `query --json`. `query` and `doctor` fail closed when the catalog is missing or still pre-0.4.0.
+
+| Command | JSON |
+| ------- | ---- |
+| `query DIR --json` | `{ schema_version, last_snapshot_ns, tree_newer_than_db, entries }` |
+| `query DIR --limit N --json` | same plus `total`, `offset`, `limit` |
+| `query DIR --path P --json` | one entry object with freshness fields |
+| `query DIR --categories --json` / `--lenses --json` | `{ schema_version, categories }` / `{ schema_version, lenses }` |
+| `query DIR --delta --json` | `{ schema_version, delta }` |
+| `doctor DIR --json` | doctor report plus `schema_version`, `last_snapshot_ns`, `tree_newer_than_db` |
+| `roots --json` | `{ schema_version, roots: [{ path, last_snapshot_ns, snapshot_rows, has_zahir }] }` |
+
+List rows keep `path`, `category`, `size`, `has_zahir`. Detail rows may add `mtime_ns` and, with `--zahir`, nested `zahir`. Local `query --json` wraps the agent contract. Serve `GET /entries` and `GET /roots` keep SPA shapes (bare arrays). `GET /doctor` matches `ublx doctor --json`.
+
+## Remote client (v0.1.14+)
+
+`ublx query`, `ublx doctor`, and `ublx roots` accept `--url <base>` (or env `UBLX_URL`). When set, `DIR` is ignored and the CLI talks to a running `ublx serve` over HTTP. CLI `--json` still emits the agent contract (`schema_version`).
 
 ```bash
 export UBLX_URL=http://127.0.0.1:8787
@@ -24,6 +45,7 @@ ublx query --contains src --json
 ublx query --path README.md --zahir
 ublx query --delta --delta-type mod
 ublx doctor --json
+ublx roots --json
 # --fix / --force are local-only with doctor
 ```
 
@@ -46,9 +68,7 @@ curl -s -X PUT http://127.0.0.1:8787/roots/current \
   -H 'content-type: application/json' \
   -d '{"dir":"/path/to/other/indexed/project"}'
 curl -s http://127.0.0.1:8787/doctor
-curl -s -X POST http://127.0.0.1:8787/snapshot \
-  -H 'content-type: application/json' \
-  -d '{"enhance_all":false}'
+curl -s -X POST http://127.0.0.1:8787/snapshot
 curl -s http://127.0.0.1:8787/snapshot   # poll until state != running
 curl -s http://127.0.0.1:8787/categories
 curl -s 'http://127.0.0.1:8787/entries?category=Code&contains=src'
@@ -66,11 +86,12 @@ curl -s -X PATCH http://127.0.0.1:8787/settings/local \
 Notes:
 
 - Cold start (THI-172 / v0.2.2): missing catalog → in-memory placeholder + auto `POST`-equivalent snapshot unless `--no-auto-snapshot`; serve also writes `recents/{hash}.txt` (same as TUI session open) so the project switcher lists the root after the DB lands
-- `GET /roots` — indexed projects (same source as TUI switch); `PUT /roots/current` swaps the live catalog (blocked with 409 while a snapshot is `running`)
-- `GET /doctor` — same diagnose report as `ublx doctor --json` for the current root (no `--fix` over HTTP)
-- `POST /snapshot` — **202** + background job (TUI pipeline); `GET /snapshot` for `idle|running|done|failed`; catalog connection is reopened after rename
+- `GET /roots` — indexed projects (same source as TUI switch). Rows keep `path` and `current` and add `last_snapshot_ns`, `snapshot_rows`, `has_zahir`. Body stays a JSON **array**. `PUT /roots/current` swaps the live catalog (blocked with 409 while a snapshot is `running`)
+- `GET /doctor` — same diagnose report as `ublx doctor --json` for the current root (no `--fix` over HTTP), including `schema_version`, `last_snapshot_ns`, `tree_newer_than_db`
+- `POST /snapshot` — **202** + background job (TUI pipeline). No `enhance_all` body. Auto-Zahir follows the built-in run rule. `GET /snapshot` for `idle|running|done|failed`; catalog connection is reopened after rename
+- Pre-0.4.0 catalogs: query / doctor / serve refuse the DB until `ublx` or `ublx --snapshot-only` force-migrates and resnapshots
 - `GET /categories` — exact category strings for `?category=` (case-sensitive, e.g. `Code` not `code`)
-- `GET /entries` — list rows `{ path, category, size }` (no zahir). Filters: `category`, `min_size`, `max_size`, `contains` (path substring). **Window (THI-205):** `limit` + optional `offset` → `{ total, offset, limit, entries }` (SQL `LIMIT`/`OFFSET`, `limit` clamped to 1..=10000). Omit `limit` → legacy bare JSON array (full filtered set; fine for small catalogs / current web until THI-207).
+- `GET /entries` — list rows `{ path, category, size, has_zahir }` (no nested zahir). Filters: `category`, `min_size`, `max_size`, `contains` (path substring). **Window (THI-205):** `limit` + optional `offset` → `{ total, offset, limit, entries }` (SQL `LIMIT`/`OFFSET`, `limit` clamped to 1..=10000). Omit `limit` → legacy bare JSON array (full filtered set; current SPA client). CLI `query --json` wraps this as the agent contract.
 - `GET /delta?type=` — wire values `added` | `mod` | `removed` (`modified` accepted as alias for `mod`)
 - `GET /duplicates` — `{ mode: "hash"|"name_size", groups: [{ id, label, paths }] }` (read-only; no on-demand blake3 fill)
 - `GET /entries/{*path}?zahir=1` — entry detail; when zahir is set, also `metadata_tables` / `writing_tables` (host-parsed KV / column-stat sections; honors effective `typed_column_tables`)
