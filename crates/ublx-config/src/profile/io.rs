@@ -238,12 +238,9 @@ pub fn write_local_snapshot_toml(ublx_paths: &UblxPaths) -> std::io::Result<()> 
     fs::write(path, s)
 }
 
-/// Keys dropped by 0.4.0 force-migrate. Built-in Zahir rule and snapshot excludes replace them.
-const PRE_040_TOML_KEYS: &[&str] = &[
-    "enable_enhance_all",
-    "ask_enhance_on_new_root",
-    "enhance_policy",
-];
+/// Keys dropped by 0.4.0 force-migrate. The built-in Zahir rule replaces these global Enhance-as-setting keys.
+/// Subtree `[[enhance_policy]]` stays: `manual` still skips auto-Zahir for that prefix.
+const PRE_040_TOML_KEYS: &[&str] = &["enable_enhance_all", "ask_enhance_on_new_root"];
 
 /// Rewrite a pre-0.4.0 `ublx.toml` / `.ublx.toml` in place: drop removed keys, keep still-valid keys.
 ///

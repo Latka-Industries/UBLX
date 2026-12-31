@@ -248,10 +248,12 @@ fn pre_040_catalog_is_detected_and_query_doctor_refuse_until_migrate() {
 
     let toml = std::fs::read_to_string(tmp.join(".ublx.toml")).unwrap();
     assert!(
-        !toml.contains("enable_enhance_all")
-            && !toml.contains("ask_enhance_on_new_root")
-            && !toml.contains("enhance_policy"),
-        "migrated toml must drop removed keys: {toml}"
+        !toml.contains("enable_enhance_all") && !toml.contains("ask_enhance_on_new_root"),
+        "migrated toml must drop removed Enhance-as-setting keys: {toml}"
+    );
+    assert!(
+        toml.contains("enhance_policy") && toml.contains("vendor"),
+        "migrated toml must keep subtree enhance_policy: {toml}"
     );
     assert!(toml.contains("Babel Blend"), "kept theme: {toml}");
     assert!(toml.contains("secret_notes"), "kept user exclude: {toml}");

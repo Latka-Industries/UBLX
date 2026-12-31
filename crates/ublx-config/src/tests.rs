@@ -525,8 +525,12 @@ right_pct = 60
         "stripped ask_enhance_on_new_root: {rewritten}"
     );
     assert!(
-        !rewritten.contains("enhance_policy"),
-        "stripped enhance_policy: {rewritten}"
+        rewritten.contains("enhance_policy"),
+        "kept subtree enhance_policy: {rewritten}"
+    );
+    assert!(
+        rewritten.contains("vendor"),
+        "kept enhance_policy path: {rewritten}"
     );
     assert!(rewritten.contains("Babel Blend"), "kept theme: {rewritten}");
     assert!(
@@ -551,6 +555,9 @@ right_pct = 60
         Some(["secret_notes".to_string()].as_slice())
     );
     assert_eq!(overlay.hash, Some(true));
+    let policies = overlay.enhance_policy.expect("kept enhance_policy");
+    assert_eq!(policies.len(), 1);
+    assert_eq!(policies[0].path, "vendor");
     let _ = std::fs::remove_file(&path);
 }
 
