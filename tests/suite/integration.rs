@@ -2,7 +2,9 @@
 
 use std::path::Path;
 use std::process::Command;
-use ublx::config::{DEFAULT_COMMAND_MODE_LEADER, UblxPaths, last_applied_config_path};
+use ublx::config::{
+    DEFAULT_COMMAND_MODE_LEADER, UblxPaths, cache_dir, last_applied_config_path, path_to_hex,
+};
 use ublx::engine::db_ops::DuplicateGroupingMode;
 
 fn ublx_bin() -> Command {
@@ -30,6 +32,36 @@ fn cleanup_integration_test_cache(dir_ref: &Path) {
     if let Some(cfg) = last_applied_config_path(dir_ref) {
         remove_if_exists(&cfg);
     }
+    if let Some(cache) = cache_dir() {
+        let recents = cache
+            .join("recents")
+            .join(format!("{}.txt", path_to_hex(dir_ref)));
+        remove_if_exists(&recents);
+    }
+}
+
+fn unique_integration_dir(prefix: &str) -> std::path::PathBuf {
+    let tmp = std::env::current_dir()
+        .unwrap()
+        .join("target")
+        .join(format!(
+            "{prefix}_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("unix epoch")
+                .as_nanos()
+        ));
+    let _ = std::fs::create_dir_all(&tmp);
+    tmp.canonicalize().expect("canonicalize integration dir")
+}
+
+fn combined_output(out: &std::process::Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    )
 }
 
 #[test]
@@ -149,6 +181,10 @@ fn snapshot_only_auto_zahir_enriches_json_without_enhance_all() {
     assert!(
         !help_txt.contains("--enhance-all") && !help_txt.contains("--full-snapshot"),
         "help must not advertise Enhance-all snapshot flags: {help_txt}"
+    );
+    assert!(
+        help_txt.contains("--children"),
+        "help should document --children: {help_txt}"
     );
 
     cleanup_integration_test_cache(&tmp);
@@ -370,6 +406,283 @@ fn snapshot_only_fresh_toml_does_not_include_default_excludes() {
         );
     }
 
+    cleanup_integration_test_cache(&tmp);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn snapshot_only_batch_explicit_dirs_each_get_own_catalog() {
+    let parent = unique_integration_dir("ublx_thi945_batch");
+    let a = parent.join("proj_a");
+    let b = parent.join("proj_b");
+    let nested = a.join("nested");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    std::fs::write(a.join("a.txt"), b"aaa").unwrap();
+    std::fs::write(nested.join("n.txt"), b"nnn").unwrap();
+    std::fs::write(b.join("b.txt"), b"bbb").unwrap();
+    let a = a.canonicalize().unwrap();
+    let b = b.canonicalize().unwrap();
+    let nested = nested.canonicalize().unwrap();
+    for dir in [&a, &b, &nested] {
+        cleanup_integration_test_cache(dir);
+    }
+
+    let out = ublx_bin()
+        .arg("--snapshot-only")
+        .arg(&a)
+        .arg(&b)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "batch failed: {:?}, out: {}",
+        out.status.code(),
+        combined_output(&out)
+    );
+    let text = combined_output(&out);
+    assert!(
+        text.contains(": created"),
+        "expected created result lines: {text}"
+    );
+    assert!(
+        text.contains("summary: created=") && text.contains("failed="),
+        "expected batch summary: {text}"
+    );
+
+    let paths_a = UblxPaths::new(&a);
+    let paths_b = UblxPaths::new(&b);
+    assert!(paths_a.db().exists(), "proj_a catalog missing");
+    assert!(paths_b.db().exists(), "proj_b catalog missing");
+    assert_ne!(paths_a.db(), paths_b.db(), "catalog DBs must be distinct");
+
+    let a_paths = query_snapshot_paths(&a);
+    let b_paths = query_snapshot_paths(&b);
+    assert!(
+        a_paths.iter().any(|p| p == "a.txt"),
+        "a catalog: {a_paths:?}"
+    );
+    assert!(
+        !a_paths.iter().any(|p| p == "b.txt"),
+        "a catalog must not mix b.txt: {a_paths:?}"
+    );
+    assert!(
+        b_paths.iter().any(|p| p == "b.txt"),
+        "b catalog: {b_paths:?}"
+    );
+    assert!(
+        !b_paths.iter().any(|p| p == "a.txt"),
+        "b catalog must not mix a.txt: {b_paths:?}"
+    );
+
+    let nested_out = ublx_bin()
+        .arg("--snapshot-only")
+        .arg(&a)
+        .arg(&nested)
+        .output()
+        .unwrap();
+    assert!(
+        nested_out.status.success(),
+        "nested batch failed: {}",
+        combined_output(&nested_out)
+    );
+    let nested_text = combined_output(&nested_out);
+    assert!(
+        nested_text.contains(": refreshed") && nested_text.contains(": created"),
+        "nested batch should refresh a and create nested: {nested_text}"
+    );
+    let paths_nested = UblxPaths::new(&nested);
+    assert!(paths_nested.db().exists(), "nested catalog missing");
+    assert_ne!(paths_a.db(), paths_nested.db());
+    let nested_paths = query_snapshot_paths(&nested);
+    assert!(
+        nested_paths.iter().any(|p| p == "n.txt"),
+        "nested catalog: {nested_paths:?}"
+    );
+    assert!(
+        !nested_paths.iter().any(|p| p == "a.txt"),
+        "nested catalog must stay distinct from parent: {nested_paths:?}"
+    );
+
+    for dir in [&a, &b, &nested] {
+        cleanup_integration_test_cache(dir);
+    }
+    let _ = std::fs::remove_dir_all(&parent);
+}
+
+#[test]
+fn snapshot_only_children_immediate_subdirs_skip_hidden_and_artifacts() {
+    let parent = unique_integration_dir("ublx_thi945_children");
+    let alpha = parent.join("alpha");
+    let beta = parent.join("beta");
+    std::fs::create_dir_all(alpha.join("grandchild")).unwrap();
+    std::fs::create_dir_all(&beta).unwrap();
+    std::fs::create_dir_all(parent.join(".secret")).unwrap();
+    std::fs::create_dir_all(parent.join(".git")).unwrap();
+    std::fs::create_dir_all(parent.join("target")).unwrap();
+    std::fs::write(alpha.join("a.txt"), b"a").unwrap();
+    std::fs::write(alpha.join("grandchild").join("g.txt"), b"g").unwrap();
+    std::fs::write(beta.join("b.txt"), b"b").unwrap();
+    let parent = parent.canonicalize().unwrap();
+    let alpha = alpha.canonicalize().unwrap();
+    let beta = beta.canonicalize().unwrap();
+    let grandchild = alpha.join("grandchild").canonicalize().unwrap();
+    for dir in [&parent, &alpha, &beta, &grandchild] {
+        cleanup_integration_test_cache(dir);
+    }
+
+    let out = ublx_bin()
+        .args(["--snapshot-only", "--children"])
+        .arg(&parent)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "children snapshot failed: {}",
+        combined_output(&out)
+    );
+    let text = combined_output(&out);
+    assert!(text.contains(": created"), "expected created lines: {text}");
+    assert!(text.contains(": skipped"), "expected skipped lines: {text}");
+    assert!(
+        text.contains("skipped=") && text.contains("failed=0"),
+        "expected skip counts in summary: {text}"
+    );
+
+    assert!(
+        UblxPaths::new(&alpha).db().exists(),
+        "alpha catalog missing"
+    );
+    assert!(UblxPaths::new(&beta).db().exists(), "beta catalog missing");
+    assert!(
+        !UblxPaths::new(&parent).db().exists(),
+        "--children must not snapshot the parent DIR"
+    );
+    assert!(
+        !UblxPaths::new(&grandchild).db().exists(),
+        "grandchild must not become its own catalog"
+    );
+    assert!(
+        !UblxPaths::new(&parent.join(".secret")).db().exists(),
+        "hidden child must be skipped"
+    );
+    assert!(
+        !UblxPaths::new(&parent.join("target")).db().exists(),
+        "target child must be skipped"
+    );
+    assert!(
+        !UblxPaths::new(&parent.join(".git")).db().exists(),
+        ".git child must be skipped"
+    );
+
+    let alpha_paths = query_snapshot_paths(&alpha);
+    assert!(
+        alpha_paths.iter().any(|p| p == "a.txt"),
+        "alpha should index without a .git marker: {alpha_paths:?}"
+    );
+    assert!(
+        alpha_paths
+            .iter()
+            .any(|p| p == "grandchild/g.txt" || p == "grandchild"),
+        "grandchild files belong in the immediate child catalog: {alpha_paths:?}"
+    );
+
+    for dir in [&parent, &alpha, &beta, &grandchild] {
+        cleanup_integration_test_cache(dir);
+    }
+    let _ = std::fs::remove_dir_all(&parent);
+}
+
+#[test]
+fn snapshot_only_batch_continues_after_failed_root() {
+    let parent = unique_integration_dir("ublx_thi945_fail");
+    let ok = parent.join("ok_proj");
+    std::fs::create_dir_all(&ok).unwrap();
+    std::fs::write(ok.join("ok.txt"), b"ok").unwrap();
+    let ok = ok.canonicalize().unwrap();
+    cleanup_integration_test_cache(&ok);
+    let missing = parent.join("does_not_exist");
+
+    let out = ublx_bin()
+        .arg("--snapshot-only")
+        .arg(&missing)
+        .arg(&ok)
+        .output()
+        .unwrap();
+    assert!(
+        !out.status.success(),
+        "batch with a failed root must exit non-zero"
+    );
+    let text = combined_output(&out);
+    assert!(text.contains(": failed"), "expected failed line: {text}");
+    assert!(
+        text.contains(": created") || text.contains(": refreshed"),
+        "remaining root should still run: {text}"
+    );
+    assert!(
+        UblxPaths::new(&ok).db().exists(),
+        "ok_proj should still snapshot"
+    );
+
+    cleanup_integration_test_cache(&ok);
+    let _ = std::fs::remove_dir_all(&parent);
+}
+
+#[test]
+fn multiple_dirs_or_children_without_snapshot_only_fail_closed() {
+    let parent = unique_integration_dir("ublx_thi945_failclosed");
+    let a = parent.join("one");
+    let b = parent.join("two");
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+
+    let multi = ublx_bin().arg(&a).arg(&b).output().unwrap();
+    assert!(
+        !multi.status.success(),
+        "multiple DIRs without --snapshot-only must fail"
+    );
+    let multi_err = combined_output(&multi);
+    assert!(
+        multi_err.contains("--snapshot-only") && multi_err.contains("one catalog"),
+        "expected fail-closed error: {multi_err}"
+    );
+
+    let children = ublx_bin()
+        .args(["--children"])
+        .arg(&parent)
+        .output()
+        .unwrap();
+    assert!(
+        !children.status.success(),
+        "--children without --snapshot-only must fail"
+    );
+    let children_err = combined_output(&children);
+    assert!(
+        children_err.contains("--snapshot-only"),
+        "expected --children fail-closed error: {children_err}"
+    );
+
+    let _ = std::fs::remove_dir_all(&parent);
+}
+
+#[test]
+fn snapshot_only_single_root_still_works() {
+    let tmp = unique_integration_dir("ublx_thi945_single");
+    cleanup_integration_test_cache(&tmp);
+    std::fs::write(tmp.join("keep.txt"), b"k").unwrap();
+    let out = ublx_bin()
+        .arg("--snapshot-only")
+        .arg(&tmp)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "single-root snapshot-only failed: {}",
+        combined_output(&out)
+    );
+    assert!(UblxPaths::new(&tmp).db().exists());
+    let paths = query_snapshot_paths(&tmp);
+    assert!(paths.iter().any(|p| p == "keep.txt"), "{paths:?}");
     cleanup_integration_test_cache(&tmp);
     let _ = std::fs::remove_dir_all(&tmp);
 }

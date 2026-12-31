@@ -6,7 +6,7 @@ pub mod cli_parser;
 pub use ublx_catalog as catalog;
 pub use ublx_config as config;
 pub use ublx_engine as engine_crate;
-pub use ublx_engine::{engine, integrations, snapshot_pipeline, utils};
+pub use ublx_engine::{batch_snapshot, engine, integrations, snapshot_pipeline, utils};
 pub use ublx_theme as themes;
 
 #[cfg(feature = "tui")]

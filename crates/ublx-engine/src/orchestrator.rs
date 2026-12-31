@@ -43,26 +43,31 @@ fn snapshot_prior_ctx<'a>(
     }
 }
 
-/// Log nefax error and exit. Use in both sequential and stream error paths.
-fn on_nefax_error(dir_to_ublx: &Path, e: &impl std::fmt::Display) -> ! {
-    let _ = utils::write_nefax_error_to_log(dir_to_ublx, e);
-    error!("{}", utils::NefaxZahirErrors::nefax_failed(e));
-    utils::exit_error();
+fn io_other(msg: impl ToString) -> io::Error {
+    io::Error::other(msg.to_string())
 }
 
-/// Run nefaxer; on success return `(nefax, diff)`, on error log and exit. Use when no cleanup is needed (e.g. sequential).
-fn run_nefax_exiting<F>(
+/// Log a nefax error and return it. Callers decide whether to exit or continue a batch.
+fn on_nefax_error(dir_to_ublx: &Path, e: &impl std::fmt::Display) -> io::Error {
+    let _ = utils::write_nefax_error_to_log(dir_to_ublx, e);
+    let msg = utils::NefaxZahirErrors::nefax_failed(e);
+    error!("{msg}");
+    io_other(msg)
+}
+
+/// Run nefaxer; on success return `(nefax, diff)`, on error log and return `Err`.
+fn run_nefax<F>(
     dir_to_ublx: &Path,
     ublx_opts: &UblxOpts,
     prior_nefax: Option<&integrations::NefaxResult>,
     entry_callback: Option<F>,
-) -> (integrations::NefaxResult, integrations::NefaxDiff)
+) -> io::Result<(integrations::NefaxResult, integrations::NefaxDiff)>
 where
     F: FnMut(&integrations::NefaxEntry),
 {
     match integrations::run_nefaxer(dir_to_ublx, ublx_opts, prior_nefax, entry_callback) {
-        Ok(result) => result,
-        Err(e) => on_nefax_error(dir_to_ublx, &e),
+        Ok(result) => Ok(result),
+        Err(e) => Err(on_nefax_error(dir_to_ublx, &e)),
     }
 }
 
@@ -168,7 +173,7 @@ fn run_auto_zahir_and_patch(
     ublx_opts: &UblxOpts,
     selected_rel: &[String],
     budget_hit: bool,
-) {
+) -> io::Result<()> {
     let db_path = UblxPaths::new(dir_to_ublx).db();
     write_status(
         dir_to_ublx,
@@ -194,7 +199,7 @@ fn run_auto_zahir_and_patch(
                 budget_hit,
             },
         );
-        return;
+        return Ok(());
     }
 
     let abs_paths: Vec<PathBuf> = selected_rel
@@ -210,8 +215,9 @@ fn run_auto_zahir_and_patch(
         let zahir_result = match integrations::run_zahir_batch(&abs_paths, ublx_opts) {
             Ok(r) => r,
             Err(e) => {
-                error!("{}", utils::NefaxZahirErrors::zahir_sequential_failed(&e));
-                utils::exit_error();
+                let msg = utils::NefaxZahirErrors::zahir_sequential_failed(&e);
+                error!("{msg}");
+                return Err(io_other(msg));
             }
         };
         utils::write_zahir_failures_to_log_error(dir_to_ublx, &zahir_result);
@@ -263,12 +269,13 @@ fn run_auto_zahir_and_patch(
                 utils::write_zahir_failures_to_log_error(dir_to_ublx, &r);
             }
             Ok(Err(e)) => {
-                error!("{}", utils::NefaxZahirErrors::zahir_stream_failed(&e));
-                utils::exit_error();
+                let msg = utils::NefaxZahirErrors::zahir_stream_failed(&e);
+                error!("{msg}");
+                return Err(io_other(msg));
             }
             Err(_) => {
                 error!("{}", utils::NefaxZahirErrors::ZAHIR_THREAD_PANICKED);
-                utils::exit_error();
+                return Err(io_other(utils::NefaxZahirErrors::ZAHIR_THREAD_PANICKED));
             }
         }
     }
@@ -286,6 +293,7 @@ fn run_auto_zahir_and_patch(
             budget_hit,
         },
     );
+    Ok(())
 }
 
 /// Run the index → path catalog → auto-Zahir pipeline.
@@ -293,7 +301,7 @@ fn run_auto_zahir_and_patch(
 ///
 /// # Errors
 ///
-/// Returns [`std::io::Error`] only from I/O in the streaming path; the sequential path typically logs and exits on failure instead of returning `Err`.
+/// Returns [`std::io::Error`] when indexing, catalog write, or auto-Zahir fails. Callers may exit or continue a batch.
 pub fn run(
     dir_to_ublx: &Path,
     ublx_opts: &UblxOpts,
@@ -304,12 +312,8 @@ pub fn run(
         let _ = db_ops::UblxCleanup::delete_nefaxer_files(dir_to_ublx);
     }
     let (dir_to_ublx_abs, prior_zahir_json, prior_category) = pre_run_setup(dir_to_ublx);
-    let (nefax, diff) = run_nefax_exiting::<fn(&integrations::NefaxEntry)>(
-        dir_to_ublx,
-        ublx_opts,
-        prior_nefax,
-        None,
-    );
+    let (nefax, diff) =
+        run_nefax::<fn(&integrations::NefaxEntry)>(dir_to_ublx, ublx_opts, prior_nefax, None)?;
     let nefax = integrations::nefax_collapse_zarr_inners(nefax);
     let diff = integrations::nefax_diff_collapse_zarr_inners(diff);
 
@@ -331,7 +335,7 @@ pub fn run(
         &prior_ctx,
     ) {
         error!("failed to write path catalog: {e}");
-        utils::exit_error();
+        return Err(io_other(format!("failed to write path catalog: {e}")));
     }
 
     write_status(
@@ -363,7 +367,7 @@ pub fn run(
         ublx_opts,
         &selection.rel_paths,
         selection.budget_hit,
-    );
+    )?;
     Ok((diff.added.len(), diff.modified.len(), diff.removed.len()))
 }
 
@@ -371,7 +375,7 @@ pub fn run(
 ///
 /// # Errors
 ///
-/// Returns [`std::io::Error`] only if a propagated I/O error occurs; most failures log and exit the process instead.
+/// Returns [`std::io::Error`] when the snapshot pipeline fails.
 pub fn run_sequential(
     dir_to_ublx: &Path,
     ublx_opts: &UblxOpts,
@@ -384,7 +388,7 @@ pub fn run_sequential(
 ///
 /// # Errors
 ///
-/// Returns [`std::io::Error`] only if a propagated I/O error occurs; most failures log and exit the process instead.
+/// Returns [`std::io::Error`] when the snapshot pipeline fails.
 pub fn run_stream(
     dir_to_ublx: &Path,
     ublx_opts: &UblxOpts,

@@ -7,7 +7,7 @@ use crate::config::{OPERATION_NAME, UblxOpts, UblxOptsForDirExtras, UblxPaths};
 use crate::engine::{db_ops, orchestrator};
 use crate::integrations::NefaxResult;
 use crate::themes;
-use crate::utils::{BumperBuffer, fatal_error_handler};
+use crate::utils::BumperBuffer;
 
 /// Run snapshot pipeline headlessly (no TUI), e.g. `--snapshot-only`.
 /// Returns `Err` on failure.
@@ -21,14 +21,11 @@ pub fn run_snapshot_pipeline_headless(
     prior_nefax: Option<&NefaxResult>,
     start_time: Option<Instant>,
 ) -> Result<(), anyhow::Error> {
-    fatal_error_handler(
-        orchestrator::run(dir_to_ublx, ublx_opts, prior_nefax),
-        "pipeline failed: {}",
-    );
-    fatal_error_handler(
-        db_ops::UblxCleanup::new(dir_to_ublx).post_run_cleanup(),
-        "failed to cleanup: {}",
-    );
+    orchestrator::run(dir_to_ublx, ublx_opts, prior_nefax)
+        .map_err(|e| anyhow::anyhow!("pipeline failed: {e}"))?;
+    db_ops::UblxCleanup::new(dir_to_ublx)
+        .post_run_cleanup()
+        .map_err(|e| anyhow::anyhow!("failed to cleanup: {e}"))?;
     if let Some(t) = start_time {
         debug!(
             "UBLX snapshot-only completed in {:.4?} seconds",

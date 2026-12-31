@@ -15,9 +15,13 @@ pub use ublx_serve::ServeCli;
 pub struct Args {
     #[command(subcommand)]
     pub command: Option<Commands>,
-    /// Directory to index (when no subcommand)
-    #[arg(value_name = "DIR", default_value = ".")]
-    pub dir_to_ublx: PathBuf,
+    /// Directory to index (when no subcommand). Repeat DIR with `--snapshot-only` to snapshot several roots.
+    #[arg(value_name = "DIR")]
+    pub dir_to_ublx: Vec<PathBuf>,
+    /// With `--snapshot-only`, snapshot each immediate subdirectory of DIR as its own catalog.
+    /// Skips hidden names and built-in snapshot artifact names. Does not snapshot DIR itself.
+    #[arg(long = "children", value_name = "DIR")]
+    pub children: Option<PathBuf>,
     #[command(flatten)]
     pub headless: HeadlessCli,
     /// Dev mode: tui-logger drain + `move_events` + trace-level default filter
@@ -125,6 +129,7 @@ pub struct DoctorCli {
 #[allow(clippy::struct_excessive_bools)]
 pub struct HeadlessCli {
     /// Headless snapshot. Writes the path catalog, then auto-Zahir using the built-in run rule. Writes a local config file when this dir has none.
+    /// Pass several DIRs, or `--children DIR`, to snapshot many roots in one run.
     #[arg(long = "snapshot-only", short = 's')]
     pub snapshot_only: bool,
     /// Headless: write each Zahir JSON to `ublx-export/` as flat `{path}.json` files.
