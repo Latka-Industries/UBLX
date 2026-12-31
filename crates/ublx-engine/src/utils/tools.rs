@@ -295,21 +295,23 @@ fn path_colored(target: &str) -> String {
 }
 
 /// Build a logger for `--snapshot-only` without the TUI.
+///
+/// Default filter is info. `RUST_LOG` overrides that default. Debug stays off unless requested.
 pub fn build_logger_snapshot_only_no_tui() {
-    init_cli_env_logger(log::LevelFilter::Debug);
+    init_cli_env_logger("info");
     debug!("UBLX snapshot-only logger enabled");
 }
 
 /// Logger for headless catalog subcommands.
 ///
 /// `query` / `doctor` stay at warn (quiet stdout). `serve` uses info so panza’s listen URL shows.
+/// `RUST_LOG` overrides the default in both cases.
 pub fn build_logger_cli_subcommand(level: log::LevelFilter) {
-    init_cli_env_logger(level);
+    init_cli_env_logger(&level.to_string().to_ascii_lowercase());
 }
 
-fn init_cli_env_logger(level: log::LevelFilter) {
-    env_logger::Builder::from_default_env()
-        .filter_level(level)
+fn init_cli_env_logger(default_filter: &str) {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or(default_filter))
         .format(|buf, record| {
             let ublx = UBLX_NAMES
                 .pkg_name

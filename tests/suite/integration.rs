@@ -687,6 +687,79 @@ fn snapshot_only_single_root_still_works() {
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
+#[test]
+fn snapshot_only_default_log_is_info_and_honors_rust_log() {
+    let tmp = unique_integration_dir("ublx_log_info");
+    cleanup_integration_test_cache(&tmp);
+    std::fs::write(tmp.join("keep.txt"), b"k").unwrap();
+
+    let default = ublx_bin()
+        .env_remove("RUST_LOG")
+        .arg("--snapshot-only")
+        .arg(&tmp)
+        .output()
+        .unwrap();
+    assert!(
+        default.status.success(),
+        "default snapshot-only failed: {}",
+        combined_output(&default)
+    );
+    let default_err = String::from_utf8_lossy(&default.stderr);
+    assert!(
+        !default_err.contains(" DEBUG "),
+        "default --snapshot-only must not force debug: {default_err}"
+    );
+    assert!(
+        default_err.contains(" INFO "),
+        "default --snapshot-only should print info progress: {default_err}"
+    );
+    assert!(
+        default_err.contains("indexing directory:"),
+        "expected info indexing line: {default_err}"
+    );
+
+    let debug = ublx_bin()
+        .env("RUST_LOG", "debug")
+        .arg("--snapshot-only")
+        .arg(&tmp)
+        .output()
+        .unwrap();
+    assert!(
+        debug.status.success(),
+        "RUST_LOG=debug snapshot-only failed: {}",
+        combined_output(&debug)
+    );
+    let debug_err = String::from_utf8_lossy(&debug.stderr);
+    assert!(
+        debug_err.contains(" DEBUG "),
+        "RUST_LOG=debug should show debug lines: {debug_err}"
+    );
+    assert!(
+        debug_err.contains("UBLX CONFIG:"),
+        "RUST_LOG=debug should dump config: {debug_err}"
+    );
+
+    let warn = ublx_bin()
+        .env("RUST_LOG", "warn")
+        .arg("--snapshot-only")
+        .arg(&tmp)
+        .output()
+        .unwrap();
+    assert!(
+        warn.status.success(),
+        "RUST_LOG=warn snapshot-only failed: {}",
+        combined_output(&warn)
+    );
+    let warn_err = String::from_utf8_lossy(&warn.stderr);
+    assert!(
+        !warn_err.contains(" DEBUG ") && !warn_err.contains(" INFO "),
+        "RUST_LOG=warn must hide info/debug: {warn_err}"
+    );
+
+    cleanup_integration_test_cache(&tmp);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
 #[cfg(feature = "tui")]
 #[test]
 fn draw_one_snapshot_frame_renders_main_chrome() {

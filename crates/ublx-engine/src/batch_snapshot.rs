@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use log::debug;
+use log::info;
 
 use crate::config::{
     DEFAULT_SNAPSHOT_EXCLUDE, UblxOpts, UblxOptsForDirExtras, UblxPaths,
@@ -215,7 +215,7 @@ fn snapshot_one_root_inner(dir: &Path) -> Result<(PathBuf, bool), (PathBuf, Stri
         cached_settings.as_ref(),
         &for_dir_config,
     );
-    debug!("batch snapshot root: {}", root.display());
+    info!("batch snapshot root: {}", root.display());
     if let Err(e) = run_snapshot_pipeline_headless(&root, &ublx_opts, prior_nefax.as_ref(), None) {
         return Err((root, e.to_string()));
     }

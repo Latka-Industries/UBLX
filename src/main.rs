@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use clap::Parser;
-use log::debug;
+use log::{debug, info};
 
 use ublx::cli;
 use ublx::cli_parser;
@@ -82,7 +82,7 @@ fn setup_workspace_and_db(
 ) -> (PathBuf, config::UblxPaths, PathBuf, bool, bool) {
     let dir_to_ublx = utils::validate_dir(&single_index_dir(args));
     utils::install_panic_hook_with_ublx_log(&dir_to_ublx);
-    debug!("indexing directory: {}", dir_to_ublx.display());
+    info!("indexing directory: {}", dir_to_ublx.display());
 
     let paths = config::UblxPaths::new(&dir_to_ublx);
     let had_index_db_before_ensure = paths.db().exists();
@@ -92,7 +92,7 @@ fn setup_workspace_and_db(
         db_ops::ensure_ublx_and_db(&dir_to_ublx),
         "failed to set up ublx db: {}",
     );
-    debug!("db: {}", db_path.display());
+    info!("db: {}", db_path.display());
 
     (
         dir_to_ublx,

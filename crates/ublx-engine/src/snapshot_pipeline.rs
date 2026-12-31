@@ -1,4 +1,4 @@
-use log::{debug, error};
+use log::{error, info};
 use std::path::Path;
 use std::sync::mpsc;
 use std::time::Instant;
@@ -27,12 +27,12 @@ pub fn run_snapshot_pipeline_headless(
         .post_run_cleanup()
         .map_err(|e| anyhow::anyhow!("failed to cleanup: {e}"))?;
     if let Some(t) = start_time {
-        debug!(
+        info!(
             "UBLX snapshot-only completed in {:.4?} seconds",
             t.elapsed().as_secs_f64()
         );
     } else {
-        debug!("UBLX snapshot-only completed");
+        info!("UBLX snapshot-only completed");
     }
     Ok(())
 }

@@ -1,4 +1,4 @@
-use log::{debug, error};
+use log::{debug, error, info};
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -317,7 +317,7 @@ pub fn run(
     let nefax = integrations::nefax_collapse_zarr_inners(nefax);
     let diff = integrations::nefax_diff_collapse_zarr_inners(diff);
 
-    debug!(
+    info!(
         "indexed {} paths (added: {}, removed: {}, modified: {})",
         nefax.len(),
         diff.added.len(),
@@ -355,7 +355,7 @@ pub fn run(
         prior_zahir_json: &prior_zahir_json,
     };
     let selection = select_auto_zahir(auto_zahir_candidates(&nefax, &ctx));
-    debug!(
+    info!(
         "auto-Zahir on {} paths (budget_hit={}, bytes={})",
         selection.rel_paths.len(),
         selection.budget_hit,
