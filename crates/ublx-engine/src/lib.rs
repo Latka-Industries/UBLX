@@ -5,6 +5,7 @@ pub mod db_ops;
 pub mod doctor;
 pub mod enhancer;
 pub mod file_ops;
+pub mod freshness;
 pub mod integrations;
 pub mod lenses;
 pub mod orchestrator;

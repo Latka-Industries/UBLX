@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Agent CLI: `ublx roots --json` with path, last snapshot time, row count, and catalog `has_zahir`; `GET /roots` keeps `{path, current}` and adds those discovery fields ([THI-946](https://linear.app/thicclatka/issue/THI-946))
+- `--json` `schema_version: 1` on query, doctor, and roots; query and doctor report `last_snapshot_ns` and `tree_newer_than_db`
+
 ## [0.3.2] - 2026-11-15
 
 ### Changed

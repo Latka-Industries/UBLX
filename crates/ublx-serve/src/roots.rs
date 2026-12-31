@@ -13,6 +13,7 @@ use crate::config::{
     all_indexed_roots_alphabetical, record_prior_root_selected, record_ublx_session_open,
     remember_indexed_root_path,
 };
+use ublx_catalog::freshness::discover_root;
 use ublx_engine::doctor;
 
 use super::error::ApiError;
@@ -22,6 +23,9 @@ use super::state::{AppState, canonicalize_dir, current_dir, same_dir, with_inner
 struct RootRow {
     path: String,
     current: bool,
+    last_snapshot_ns: Option<i64>,
+    snapshot_rows: i64,
+    has_zahir: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -46,9 +50,15 @@ pub(super) async fn get_roots(
     }
     let rows: Vec<RootRow> = roots
         .into_iter()
-        .map(|p| RootRow {
-            current: same_dir(&p, &current_canon),
-            path: p.display().to_string(),
+        .map(|p| {
+            let stats = discover_root(&p);
+            RootRow {
+                current: same_dir(&p, &current_canon),
+                path: p.display().to_string(),
+                last_snapshot_ns: stats.last_snapshot_ns,
+                snapshot_rows: stats.snapshot_rows,
+                has_zahir: stats.has_zahir,
+            }
         })
         .collect();
     Ok(Json(rows))

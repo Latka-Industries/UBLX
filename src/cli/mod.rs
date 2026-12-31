@@ -7,6 +7,7 @@ mod doctor;
 mod output;
 mod query;
 mod remote;
+mod roots;
 #[cfg(feature = "ui")]
 pub(crate) mod web_embed;
 
@@ -35,6 +36,7 @@ pub fn run(command: &Commands) -> Result<(), anyhow::Error> {
     match command {
         Commands::Query(args) => query::run(args),
         Commands::Doctor(args) => doctor::run(args),
+        Commands::Roots(args) => roots::run(args),
         #[cfg(feature = "serve")]
         Commands::Serve(args) => {
             let mount = static_mount();

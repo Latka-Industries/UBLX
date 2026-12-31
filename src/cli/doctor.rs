@@ -106,6 +106,21 @@ fn print_human(report: &DoctorReport) {
             println!("fix: removed {}", removed.join(", "));
         }
     }
+    println!(
+        "last snapshot: {}",
+        report
+            .last_snapshot_ns
+            .map(crate::utils::format_timestamp_ns)
+            .unwrap_or_else(|| "-".to_string())
+    );
+    println!(
+        "tree newer than db: {}",
+        if report.tree_newer_than_db {
+            "yes"
+        } else {
+            "no"
+        }
+    );
     if let Some(ref stats) = report.stats {
         println!();
         println!("stats:");

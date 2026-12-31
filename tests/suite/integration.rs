@@ -64,6 +64,28 @@ fn combined_output(out: &std::process::Output) -> String {
     )
 }
 
+fn query_json(stdout: &[u8]) -> serde_json::Value {
+    serde_json::from_slice(stdout).expect("query --json object")
+}
+
+fn query_entry_rows(stdout: &[u8]) -> Vec<serde_json::Value> {
+    query_json(stdout)
+        .get("entries")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .expect("query --json entries")
+}
+
+fn query_string_list(stdout: &[u8], key: &str) -> Vec<String> {
+    query_json(stdout)
+        .get(key)
+        .and_then(|v| v.as_array())
+        .expect("query --json string list")
+        .iter()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect()
+}
+
 #[test]
 fn help_exits_zero() {
     let out = ublx_bin().arg("--help").output().unwrap();
@@ -271,8 +293,13 @@ fn pre_040_catalog_is_detected_and_query_doctor_refuse_until_migrate() {
         "query after migrate: {}",
         combined_output(&query_ok)
     );
-    let rows: Vec<serde_json::Value> =
-        serde_json::from_slice(&query_ok.stdout).expect("query json after migrate");
+    let query_payload = query_json(&query_ok.stdout);
+    assert_eq!(
+        query_payload.get("schema_version").and_then(|v| v.as_u64()),
+        Some(1),
+        "query --json schema_version: {query_payload}"
+    );
+    let rows = query_entry_rows(&query_ok.stdout);
     assert!(
         rows.iter()
             .any(|r| r.get("path").and_then(|p| p.as_str()) == Some("keep.txt")),
@@ -293,7 +320,7 @@ fn pre_040_catalog_is_detected_and_query_doctor_refuse_until_migrate() {
         "lenses after migrate: {}",
         combined_output(&lenses)
     );
-    let lens_names: Vec<String> = serde_json::from_slice(&lenses.stdout).expect("lens names");
+    let lens_names = query_string_list(&lenses.stdout, "lenses");
     assert!(
         lens_names.iter().any(|n| n == "picks"),
         "lens names must be kept: {lens_names:?}"
@@ -314,8 +341,7 @@ fn pre_040_catalog_is_detected_and_query_doctor_refuse_until_migrate() {
         "lens entries after migrate: {}",
         combined_output(&lens_rows)
     );
-    let lens_entries: Vec<serde_json::Value> =
-        serde_json::from_slice(&lens_rows.stdout).expect("lens entries");
+    let lens_entries = query_entry_rows(&lens_rows.stdout);
     assert!(
         lens_entries
             .iter()
@@ -419,8 +445,7 @@ fn snapshot_only_auto_zahir_enriches_json_without_enhance_all() {
         "query failed: {}",
         String::from_utf8_lossy(&query.stderr)
     );
-    let rows: Vec<serde_json::Value> =
-        serde_json::from_slice(&query.stdout).expect("query --json entries");
+    let rows = query_entry_rows(&query.stdout);
     let json_row = rows
         .iter()
         .find(|row| row.get("path").and_then(|p| p.as_str()) == Some("data.json"))
@@ -448,6 +473,10 @@ fn snapshot_only_auto_zahir_enriches_json_without_enhance_all() {
         help_txt.contains("--children"),
         "help should document --children: {help_txt}"
     );
+    assert!(
+        help_txt.contains("roots"),
+        "help should document roots: {help_txt}"
+    );
 
     cleanup_integration_test_cache(&tmp);
     let _ = std::fs::remove_dir_all(&tmp);
@@ -464,9 +493,8 @@ fn query_snapshot_paths(dir: &Path) -> Vec<String> {
         out.status.code(),
         String::from_utf8_lossy(&out.stderr)
     );
-    let rows: Vec<serde_json::Value> =
-        serde_json::from_slice(&out.stdout).expect("query --json entries");
-    rows.iter()
+    query_entry_rows(&out.stdout)
+        .iter()
         .filter_map(|row| row.get("path").and_then(|p| p.as_str()).map(str::to_string))
         .collect()
 }
@@ -1041,6 +1069,220 @@ fn snapshot_only_default_log_is_info_and_honors_rust_log() {
     assert!(
         !warn_err.contains(" DEBUG ") && !warn_err.contains(" INFO "),
         "RUST_LOG=warn must hide info/debug: {warn_err}"
+    );
+
+    cleanup_integration_test_cache(&tmp);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn agent_cli_roots_freshness_and_schema_version() {
+    let tmp = unique_integration_dir("ublx_thi946_agent");
+    cleanup_integration_test_cache(&tmp);
+    std::fs::write(tmp.join("keep.txt"), b"visible").unwrap();
+    std::fs::write(
+        tmp.join(".ublx.toml"),
+        "hash = false\nshow_hidden_files = true\n",
+    )
+    .unwrap();
+
+    let snap = ublx_bin()
+        .arg("--snapshot-only")
+        .arg(&tmp)
+        .output()
+        .unwrap();
+    assert!(
+        snap.status.success(),
+        "snapshot failed: {}",
+        combined_output(&snap)
+    );
+
+    let query = ublx_bin()
+        .args(["query", tmp.to_str().expect("utf8"), "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        query.status.success(),
+        "query failed: {}",
+        combined_output(&query)
+    );
+    let query_payload = query_json(&query.stdout);
+    assert_eq!(
+        query_payload.get("schema_version").and_then(|v| v.as_u64()),
+        Some(1)
+    );
+    assert!(
+        query_payload
+            .get("last_snapshot_ns")
+            .and_then(|v| v.as_i64())
+            .is_some(),
+        "query freshness last_snapshot_ns: {query_payload}"
+    );
+    assert_eq!(
+        query_payload
+            .get("tree_newer_than_db")
+            .and_then(|v| v.as_bool()),
+        Some(false),
+        "fresh snapshot should not look newer: {query_payload}"
+    );
+    let rows = query_entry_rows(&query.stdout);
+    let keep = rows
+        .iter()
+        .find(|r| r.get("path").and_then(|p| p.as_str()) == Some("keep.txt"))
+        .expect("keep.txt");
+    assert!(
+        keep.get("has_zahir").and_then(|v| v.as_bool()).is_some(),
+        "list rows keep has_zahir: {keep}"
+    );
+
+    let page = ublx_bin()
+        .args([
+            "query",
+            tmp.to_str().expect("utf8"),
+            "--limit",
+            "10",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(page.status.success(), "{}", combined_output(&page));
+    let page_payload = query_json(&page.stdout);
+    assert_eq!(
+        page_payload.get("schema_version").and_then(|v| v.as_u64()),
+        Some(1)
+    );
+    assert!(page_payload.get("total").is_some());
+    assert!(
+        page_payload
+            .get("entries")
+            .and_then(|v| v.as_array())
+            .is_some()
+    );
+
+    let detail = ublx_bin()
+        .args([
+            "query",
+            tmp.to_str().expect("utf8"),
+            "--path",
+            "keep.txt",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(detail.status.success(), "{}", combined_output(&detail));
+    let detail_payload = query_json(&detail.stdout);
+    assert_eq!(
+        detail_payload
+            .get("schema_version")
+            .and_then(|v| v.as_u64()),
+        Some(1)
+    );
+    assert_eq!(
+        detail_payload.get("path").and_then(|p| p.as_str()),
+        Some("keep.txt")
+    );
+    assert!(detail_payload.get("has_zahir").is_some());
+
+    let cats = ublx_bin()
+        .args([
+            "query",
+            tmp.to_str().expect("utf8"),
+            "--categories",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(cats.status.success(), "{}", combined_output(&cats));
+    let cat_payload = query_json(&cats.stdout);
+    assert_eq!(
+        cat_payload.get("schema_version").and_then(|v| v.as_u64()),
+        Some(1)
+    );
+    assert!(
+        cat_payload
+            .get("categories")
+            .and_then(|v| v.as_array())
+            .is_some()
+    );
+
+    let doctor = ublx_bin()
+        .args(["doctor", tmp.to_str().expect("utf8"), "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        doctor.status.success(),
+        "doctor failed: {}",
+        combined_output(&doctor)
+    );
+    let doctor_payload: serde_json::Value =
+        serde_json::from_slice(&doctor.stdout).expect("doctor --json");
+    assert_eq!(
+        doctor_payload
+            .get("schema_version")
+            .and_then(|v| v.as_u64()),
+        Some(1)
+    );
+    assert!(doctor_payload.get("dir").is_some());
+    assert!(doctor_payload.get("summary").is_some());
+    assert!(
+        doctor_payload
+            .get("last_snapshot_ns")
+            .and_then(|v| v.as_i64())
+            .is_some()
+    );
+    assert_eq!(
+        doctor_payload
+            .get("tree_newer_than_db")
+            .and_then(|v| v.as_bool()),
+        Some(false),
+        "doctor freshness after snapshot: {doctor_payload}"
+    );
+
+    let roots = ublx_bin().args(["roots", "--json"]).output().unwrap();
+    assert!(
+        roots.status.success(),
+        "roots failed: {}",
+        combined_output(&roots)
+    );
+    let roots_payload: serde_json::Value =
+        serde_json::from_slice(&roots.stdout).expect("roots --json");
+    assert_eq!(
+        roots_payload.get("schema_version").and_then(|v| v.as_u64()),
+        Some(1)
+    );
+    let root_rows = roots_payload
+        .get("roots")
+        .and_then(|v| v.as_array())
+        .expect("roots array");
+    let listed = root_rows.iter().find(|r| {
+        r.get("path")
+            .and_then(|p| p.as_str())
+            .is_some_and(|p| p == tmp.to_str().unwrap())
+    });
+    let listed = listed.expect("snapshot root listed by ublx roots");
+    assert!(listed.get("last_snapshot_ns").is_some());
+    assert!(
+        listed
+            .get("snapshot_rows")
+            .and_then(|v| v.as_i64())
+            .is_some_and(|n| n > 0)
+    );
+    assert!(listed.get("has_zahir").and_then(|v| v.as_bool()).is_some());
+
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(tmp.join("newer.txt"), b"changed").unwrap();
+    let stale = ublx_bin()
+        .args(["query", tmp.to_str().expect("utf8"), "--json"])
+        .output()
+        .unwrap();
+    assert!(stale.status.success(), "{}", combined_output(&stale));
+    let stale_payload = query_json(&stale.stdout);
+    assert_eq!(
+        stale_payload
+            .get("tree_newer_than_db")
+            .and_then(|v| v.as_bool()),
+        Some(true),
+        "new file should mark tree newer: {stale_payload}"
     );
 
     cleanup_integration_test_cache(&tmp);

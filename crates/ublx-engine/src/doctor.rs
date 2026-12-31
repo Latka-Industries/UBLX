@@ -7,7 +7,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::db_ops::SnapshotReaderPreference;
 use crate::db_ops::snapshot_reader_path_with;
+use crate::freshness::{freshness_for_handle, freshness_without_catalog};
 use crate::utils::format_bytes;
+use ublx_catalog::freshness::SCHEMA_VERSION;
 use ublx_catalog::open::{
     CatalogHandle, CatalogPaths, open_catalog_for_read, resolve_catalog_paths,
     snapshot_likely_in_progress,
@@ -82,6 +84,8 @@ pub struct CatalogStats {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct DoctorReport {
+    #[serde(default = "default_schema_version")]
+    pub schema_version: u32,
     pub dir: String,
     pub db_path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -96,11 +100,22 @@ pub struct DoctorReport {
     pub removed: Option<Vec<String>>,
     pub checks: Vec<Check>,
     pub summary: Status,
+    /// Latest `delta_log.created_ns`, or `null` when unknown / empty.
+    #[serde(default)]
+    pub last_snapshot_ns: Option<i64>,
+    /// True when the tree looks newer than the catalog DB.
+    #[serde(default)]
+    pub tree_newer_than_db: bool,
+}
+
+fn default_schema_version() -> u32 {
+    SCHEMA_VERSION
 }
 
 impl DoctorReport {
     fn new(catalog_paths: &CatalogPaths) -> Self {
         Self {
+            schema_version: SCHEMA_VERSION,
             dir: catalog_paths.dir.display().to_string(),
             db_path: catalog_paths.db_path.display().to_string(),
             read_path: None,
@@ -110,6 +125,8 @@ impl DoctorReport {
             removed: None,
             checks: Vec::new(),
             summary: Status::Pass,
+            last_snapshot_ns: None,
+            tree_newer_than_db: false,
         }
     }
 
@@ -146,6 +163,7 @@ fn report_blocked_by_snapshot(catalog_paths: &CatalogPaths) -> DoctorReport {
     );
     let mut report = DoctorReport::new(catalog_paths);
     report.push("snapshot_lock", Status::Fail, detail);
+    fill_freshness(&mut report, catalog_paths, None);
     report
 }
 
@@ -163,13 +181,28 @@ pub fn diagnose_with_paths(catalog_paths: &CatalogPaths) -> DoctorReport {
                 format!("readable {}", handle.read_path.display()),
             );
             inspect_open_db(&mut report, &handle);
+            fill_freshness(&mut report, catalog_paths, Some(&handle));
         }
         Err(e) => {
             report.push("open", Status::Fail, e.to_string());
+            fill_freshness(&mut report, catalog_paths, None);
         }
     }
 
     report
+}
+
+fn fill_freshness(
+    report: &mut DoctorReport,
+    catalog_paths: &CatalogPaths,
+    handle: Option<&CatalogHandle>,
+) {
+    let freshness = match handle {
+        Some(handle) => freshness_for_handle(handle),
+        None => freshness_without_catalog(&catalog_paths.dir, &catalog_paths.db_path),
+    };
+    report.last_snapshot_ns = freshness.last_snapshot_ns;
+    report.tree_newer_than_db = freshness.tree_newer_than_db;
 }
 
 /// Remove tmp / wal / shm via [`crate::config::UblxPaths::remove_aux_files`], then refresh artifacts.
