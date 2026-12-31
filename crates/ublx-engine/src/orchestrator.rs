@@ -322,7 +322,7 @@ pub fn run(
     let (nefax, diff) =
         run_nefax::<fn(&integrations::NefaxEntry)>(dir_to_ublx, ublx_opts, prior_nefax, None)?;
     let nefax = integrations::nefax_collapse_zarr_inners(nefax);
-    let diff = integrations::nefax_diff_collapse_zarr_inners(diff);
+    let diff = integrations::nefax_diff_reconcile_zarr_stores(diff, &nefax, prior_nefax);
 
     info!(
         "indexed {} paths (added: {}, removed: {}, modified: {})",

@@ -21,6 +21,7 @@ pub mod version;
 pub mod zahir;
 pub mod zahir_run;
 pub mod zahir_status;
+pub mod zarr;
 
 pub use nefax::{NefaxDiff, NefaxPathMeta, NefaxResult};
 pub use paths::{
@@ -54,4 +55,10 @@ pub use zahir_run::{
 pub use zahir_status::{
     ZahirQueueState, ZahirQueueStatus, load_zahir_status, write_zahir_status, zahir_status_path,
     zahir_status_path_for_db,
+};
+pub use zarr::{
+    collapse_zarr_path_mtimes, is_zarr_store_root_rel_path, nefax_collapse_zarr_inners,
+    nefax_diff_collapse_zarr_inners, nefax_diff_reconcile_zarr_stores,
+    zarr_collapse_to_store_root_path, zarr_collapse_to_store_root_path_or_same,
+    zarr_store_root_path_str,
 };

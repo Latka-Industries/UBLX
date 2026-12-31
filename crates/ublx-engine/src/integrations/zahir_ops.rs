@@ -1,9 +1,9 @@
-//! `ZahirScan` integration: batch (sequential) and stream entry points, plus Zarr path collapsing.
+//! `ZahirScan` integration: batch (sequential) and stream entry points, plus Zarr path helpers.
 //!
 //! File-type hints and `zahir_json` serialization moved to `ublx_catalog::zahir` (the crate that writes
-//! those snapshot columns) and are re-exported here.
+//! those snapshot columns) and are re-exported here. Zarr store collapse lives in `ublx_catalog::zarr`
+//! so snapshot, freshness, and auto-Zahir share one identity rule.
 
-use std::collections::{HashMap, hash_map::Entry};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 
@@ -11,19 +11,19 @@ use log::debug;
 use zahirscan;
 
 use crate::config::UblxOpts;
-use crate::utils::path_to_slash_string;
-use ublx_catalog::{
-    name_has_suffix_ignore_ascii_case, path_last_segment_has_suffix_ignore_ascii_case,
-    str_contains_ignore_ascii_case,
-};
+use ublx_catalog::str_contains_ignore_ascii_case;
+use ublx_catalog::zarr::is_zarr_store_root_path;
 
 use super::nefax_ops;
 
 const ZARR_SUFFIX: &str = zahirscan::utils::zarr_paths::ZARR_EXTENSION;
 
-fn is_zarr_store_root_path(path: &str) -> bool {
-    path_last_segment_has_suffix_ignore_ascii_case(path, ZARR_SUFFIX)
-}
+/// Zarr store identity and Nefax collapse. Shared with catalog freshness.
+pub use ublx_catalog::{
+    collapse_zarr_path_mtimes, is_zarr_store_root_rel_path, nefax_collapse_zarr_inners,
+    nefax_diff_collapse_zarr_inners, nefax_diff_reconcile_zarr_stores,
+    zarr_collapse_to_store_root_path, zarr_collapse_to_store_root_path_or_same,
+};
 
 pub type ZahirOutputSink = zahirscan::OutputSink;
 pub type ZahirOutputMode = zahirscan::OutputMode;
@@ -170,114 +170,4 @@ pub fn zahir_zarr_path_filter(paths: &[impl AsRef<Path>]) -> Vec<String> {
             is_zarr_store_root_path(p)
         })
         .collect()
-}
-
-/// Filesystem path collapsed to the Zarr store root (directory whose name ends with `.zarr`), if any
-/// prefix of `path` is such a store; otherwise `None`.
-#[must_use]
-pub fn zarr_collapse_to_store_root_path(path: &Path) -> Option<PathBuf> {
-    let mut acc = PathBuf::new();
-    for c in path.components() {
-        acc.push(c);
-        if c.as_os_str()
-            .to_str()
-            .is_some_and(|s| name_has_suffix_ignore_ascii_case(s, ZARR_SUFFIX))
-        {
-            return Some(acc);
-        }
-    }
-    None
-}
-
-/// [`zarr_collapse_to_store_root_path`] or `path` unchanged when not under a `.zarr` store.
-#[must_use]
-pub fn zarr_collapse_to_store_root_path_or_same(path: &Path) -> PathBuf {
-    zarr_collapse_to_store_root_path(path).unwrap_or_else(|| path.to_path_buf())
-}
-
-/// Relative path (slash-normalized) of the Zarr **store root** for this path, if it lies inside or on a
-/// `*.zarr` store; `None` if the path does not reference `.zarr`.
-#[must_use]
-fn zarr_store_root_path_str(s: &str) -> Option<String> {
-    let t = s.trim().trim_end_matches(['/', '\\']);
-    if !str_contains_ignore_ascii_case(t, ZARR_SUFFIX) {
-        return None;
-    }
-    if is_zarr_store_root_path(t) {
-        return Some(t.replace('\\', "/"));
-    }
-    let parts: Vec<&str> = t.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
-    for i in 0..parts.len() {
-        if name_has_suffix_ignore_ascii_case(parts[i], ZARR_SUFFIX) {
-            return Some(parts[..=i].join("/"));
-        }
-    }
-    None
-}
-
-fn merge_nefax_path_meta(into: &mut nefax_ops::NefaxPathMeta, add: &nefax_ops::NefaxPathMeta) {
-    into.mtime_ns = into.mtime_ns.max(add.mtime_ns);
-    into.size = into.size.saturating_add(add.size);
-    into.hash = None;
-}
-
-/// True if this **relative** path (as nefaxer keys it) is a Zarr store root (`…/name.zarr` with no
-/// path after the store segment). Used to still run batch zahir on a directory-backed `.zarr` store.
-#[must_use]
-pub fn is_zarr_store_root_rel_path(path: &Path) -> bool {
-    let s = path_to_slash_string(path);
-    is_zarr_store_root_path(s.trim().trim_end_matches(['/', '\\']))
-}
-
-/// Collapse Nefax entries so only one row per Zarr store root is kept (inners under `name.zarr/` are
-/// merged into the root’s [`NefaxPathMeta`]: max `mtime_ns`, sum `size`, `hash` cleared if merged).
-#[must_use]
-pub fn nefax_collapse_zarr_inners(nefax: nefax_ops::NefaxResult) -> nefax_ops::NefaxResult {
-    let mut out: nefax_ops::NefaxResult = HashMap::new();
-    for (path, meta) in nefax {
-        let s = path_to_slash_string(&path);
-        let key = if let Some(root) = zarr_store_root_path_str(&s) {
-            PathBuf::from(root)
-        } else {
-            path
-        };
-        match out.entry(key) {
-            Entry::Vacant(e) => {
-                e.insert(meta);
-            }
-            Entry::Occupied(mut e) => {
-                merge_nefax_path_meta(e.get_mut(), &meta);
-            }
-        }
-    }
-    out
-}
-
-/// Map added/modified/removed paths the same way as [`nefax_collapse_zarr_inners`], deduplicating
-/// so `delta_log` row counts match the collapsed snapshot.
-#[must_use]
-pub fn nefax_diff_collapse_zarr_inners(diff: nefax_ops::NefaxDiff) -> nefax_ops::NefaxDiff {
-    nefax_ops::NefaxDiff {
-        added: dedupe_collapse_path_list(diff.added),
-        removed: dedupe_collapse_path_list(diff.removed),
-        modified: dedupe_collapse_path_list(diff.modified),
-    }
-}
-
-fn dedupe_collapse_path_list(list: Vec<PathBuf>) -> Vec<PathBuf> {
-    use std::collections::HashSet;
-    let mut seen: HashSet<PathBuf> = HashSet::new();
-    let mut out = Vec::new();
-    for p in list {
-        let s = path_to_slash_string(&p);
-        let p = if let Some(root) = zarr_store_root_path_str(&s) {
-            PathBuf::from(root)
-        } else {
-            p
-        };
-        if seen.insert(p.clone()) {
-            out.push(p);
-        }
-    }
-    out
 }

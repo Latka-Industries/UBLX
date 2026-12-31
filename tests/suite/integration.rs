@@ -1289,6 +1289,193 @@ fn agent_cli_roots_freshness_and_schema_version() {
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
+fn query_tree_newer(dir: &Path) -> bool {
+    let query = ublx_bin()
+        .args(["query", dir.to_str().expect("utf8"), "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        query.status.success(),
+        "query failed: {}",
+        combined_output(&query)
+    );
+    query_json(&query.stdout)
+        .get("tree_newer_than_db")
+        .and_then(|v| v.as_bool())
+        .expect("tree_newer_than_db")
+}
+
+fn doctor_tree_newer(dir: &Path) -> bool {
+    let doctor = ublx_bin()
+        .args(["doctor", dir.to_str().expect("utf8"), "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        doctor.status.success(),
+        "doctor failed: {}",
+        combined_output(&doctor)
+    );
+    let payload: serde_json::Value = serde_json::from_slice(&doctor.stdout).expect("doctor --json");
+    payload
+        .get("tree_newer_than_db")
+        .and_then(|v| v.as_bool())
+        .expect("doctor tree_newer_than_db")
+}
+
+fn delta_rows(dir: &Path, delta_type: &str) -> Vec<(i64, String)> {
+    let paths = UblxPaths::new(dir);
+    ublx::engine::db_ops::load_delta_log_rows_by_type(&paths.db(), delta_type).unwrap_or_default()
+}
+
+fn latest_delta_paths(dir: &Path, delta_type: &str) -> Vec<String> {
+    let rows = delta_rows(dir, delta_type);
+    let Some(latest) = rows.first().map(|(ns, _)| *ns) else {
+        return Vec::new();
+    };
+    let snapshot_ns =
+        ublx::engine::db_ops::load_delta_log_snapshot_timestamps(&UblxPaths::new(dir).db())
+            .ok()
+            .and_then(|ts| ts.first().copied())
+            .unwrap_or(latest);
+    rows.into_iter()
+        .filter(|(ns, _)| *ns == snapshot_ns)
+        .map(|(_, path)| path)
+        .collect()
+}
+
+#[test]
+fn zarr_store_freshness_and_resnapshot_are_store_identity() {
+    let tmp = unique_integration_dir("ublx_zarr_identity");
+    cleanup_integration_test_cache(&tmp);
+    std::fs::write(tmp.join("keep.txt"), b"visible").unwrap();
+    std::fs::create_dir_all(tmp.join("grid.zarr").join("c")).unwrap();
+    std::fs::write(tmp.join("grid.zarr").join("zarr.json"), b"{}").unwrap();
+    std::fs::write(tmp.join("grid.zarr").join("c").join("0"), b"chunk").unwrap();
+
+    let first = ublx_bin()
+        .env("RUST_LOG", "info")
+        .arg("--snapshot-only")
+        .arg(&tmp)
+        .output()
+        .unwrap();
+    assert!(
+        first.status.success(),
+        "first snapshot failed: {}",
+        combined_output(&first)
+    );
+
+    assert!(
+        !query_tree_newer(&tmp),
+        "fresh zarr snapshot should not look newer"
+    );
+    assert!(
+        !doctor_tree_newer(&tmp),
+        "doctor should report a fresh zarr snapshot as current"
+    );
+    let rows = query_entry_rows(
+        &ublx_bin()
+            .args(["query", tmp.to_str().expect("utf8"), "--json"])
+            .output()
+            .unwrap()
+            .stdout,
+    );
+    let paths: Vec<&str> = rows
+        .iter()
+        .filter_map(|r| r.get("path").and_then(|p| p.as_str()))
+        .collect();
+    assert!(
+        paths.contains(&"grid.zarr"),
+        "store root missing from catalog: {paths:?}"
+    );
+    assert!(
+        !paths.iter().any(|p| p.starts_with("grid.zarr/")),
+        "zarr inners should be collapsed: {paths:?}"
+    );
+
+    let second = ublx_bin()
+        .env("RUST_LOG", "info")
+        .arg("--snapshot-only")
+        .arg(&tmp)
+        .output()
+        .unwrap();
+    assert!(
+        second.status.success(),
+        "second snapshot failed: {}",
+        combined_output(&second)
+    );
+    let second_err = String::from_utf8_lossy(&second.stderr);
+    assert!(
+        second_err.contains("added: 0")
+            && second_err.contains("removed: 0")
+            && second_err.contains("modified: 0"),
+        "unchanged zarr resnapshot must be a no-op delta: {second_err}"
+    );
+    let added_after_second = delta_rows(&tmp, "added");
+    let modified_after_second = delta_rows(&tmp, "mod");
+    assert_eq!(
+        added_after_second
+            .iter()
+            .filter(|(_, p)| p.contains("grid.zarr"))
+            .count(),
+        1,
+        "store should be added only on the first snapshot: {added_after_second:?}"
+    );
+    assert!(
+        modified_after_second
+            .iter()
+            .all(|(_, p)| !p.contains("grid.zarr")),
+        "second snapshot invented zarr mods: {modified_after_second:?}"
+    );
+    assert!(!query_tree_newer(&tmp));
+    assert!(!doctor_tree_newer(&tmp));
+
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(tmp.join("grid.zarr").join("c").join("0"), b"changed-chunk").unwrap();
+    assert!(
+        query_tree_newer(&tmp),
+        "inner zarr change should mark the tree newer"
+    );
+
+    let third = ublx_bin()
+        .env("RUST_LOG", "info")
+        .arg("--snapshot-only")
+        .arg(&tmp)
+        .output()
+        .unwrap();
+    assert!(
+        third.status.success(),
+        "third snapshot failed: {}",
+        combined_output(&third)
+    );
+    let third_err = String::from_utf8_lossy(&third.stderr);
+    assert!(
+        third_err.contains("added: 0") && third_err.contains("modified: 1"),
+        "inner zarr change should modify the store root once: {third_err}"
+    );
+    let added_after = latest_delta_paths(&tmp, "added");
+    let modified_after = latest_delta_paths(&tmp, "mod");
+    assert!(
+        !added_after.iter().any(|p| p.contains("grid.zarr")),
+        "inner change must not add the already-indexed store: {added_after:?}"
+    );
+    assert!(
+        modified_after.iter().any(|p| p == "grid.zarr"),
+        "inner change should modify grid.zarr: {modified_after:?}"
+    );
+    assert_eq!(
+        delta_rows(&tmp, "added")
+            .iter()
+            .filter(|(_, p)| p.contains("grid.zarr"))
+            .count(),
+        1,
+        "inner change must not append another zarr add"
+    );
+    assert!(!query_tree_newer(&tmp));
+
+    cleanup_integration_test_cache(&tmp);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
 #[cfg(feature = "tui")]
 #[test]
 fn draw_one_snapshot_frame_renders_main_chrome() {

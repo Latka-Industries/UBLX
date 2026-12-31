@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Zarr store identity: freshness and resnapshot diffs treat a collapsed `*.zarr` root as one path, so query/doctor no longer report a fresh snapshot as stale and a second snapshot of an unchanged store no longer logs fake add+mod deltas
+
 ### Added
 
 - Agent CLI: `ublx roots --json` with path, last snapshot time, row count, and catalog `has_zahir`; `GET /roots` keeps `{path, current}` and adds those discovery fields ([THI-946](https://linear.app/thicclatka/issue/THI-946))
