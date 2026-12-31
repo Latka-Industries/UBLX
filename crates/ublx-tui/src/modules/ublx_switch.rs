@@ -94,9 +94,10 @@ pub fn perform_session_switch<'a>(
 ) -> Result<(), String> {
     let dir = new_dir;
     let db_path = db_ops::ensure_ublx_and_db(&dir).map_err(|e| e.to_string())?;
+    let paths = UblxPaths::new(&dir);
+    crate::config::rewrite_pre_040_tomls(&paths);
 
     let cold = db_ops::load_tui_start_data(&db_path).map_err(|e| e.to_string())?;
-    let paths = UblxPaths::new(&dir);
     let valid_themes: Vec<&str> = themes::theme_ordered_list()
         .iter()
         .map(|t| t.name)
@@ -126,7 +127,8 @@ pub fn perform_session_switch<'a>(
     let opts_clone = ublx_opts.clone();
     let prior_for_thread = prior_opt.clone();
     let bumper_for_thread = bumper.cloned();
-    let run_snapshot_on_startup = opts_clone.run_snapshot_on_startup;
+    let migrating = ublx_catalog::catalog_needs_force_migrate(&db_path);
+    let run_snapshot_on_startup = opts_clone.run_snapshot_on_startup || migrating;
     if run_snapshot_on_startup {
         std::thread::spawn(move || {
             handlers::run_snapshot_pipeline(
@@ -166,7 +168,7 @@ pub fn perform_session_switch<'a>(
     params.startup = RunUblxStartupFlow {
         defer_first_snapshot: false,
         pending_force_full_enhance_toast,
-        skip_startup_snapshot_spawn: !ublx_opts.run_snapshot_on_startup,
+        skip_startup_snapshot_spawn: !run_snapshot_on_startup,
     };
     params.right_pane_async_tx = Some(right_pane_tx);
 
@@ -181,7 +183,7 @@ pub fn perform_session_switch<'a>(
         &mut state.config_written_by_us_at,
     );
     state.snapshot_bg.done_received =
-        !categories.is_empty() || !all_rows.is_empty() || !ublx_opts.run_snapshot_on_startup;
+        !categories.is_empty() || !all_rows.is_empty() || !run_snapshot_on_startup;
 
     Ok(())
 }

@@ -20,6 +20,7 @@ const EXPECTED_TABLES: &[&str] = &[
     "path",
     "lens",
     "lens_path",
+    "catalog_meta",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

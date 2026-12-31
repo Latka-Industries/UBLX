@@ -86,9 +86,10 @@ pub fn run_snap_pipeline_from_dir_db(
     bumper: Option<&BumperBuffer>,
     preserve_with_hash_cache_before_apply: Option<Option<bool>>,
 ) {
+    let paths = UblxPaths::new(dir);
+    crate::config::rewrite_pre_040_tomls(&paths);
     let prior_nefax = db_ops::load_nefax_from_db(dir, db_path).ok().flatten();
     let cached = db_ops::load_settings_from_db(db_path).ok().flatten();
-    let paths = UblxPaths::new(dir);
     let valid_themes: Vec<&str> = themes::theme_ordered_list()
         .iter()
         .map(|t| t.name)

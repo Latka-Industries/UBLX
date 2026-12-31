@@ -238,6 +238,80 @@ pub fn write_local_snapshot_toml(ublx_paths: &UblxPaths) -> std::io::Result<()> 
     fs::write(path, s)
 }
 
+/// Keys dropped by 0.4.0 force-migrate. Built-in Zahir rule and snapshot excludes replace them.
+const PRE_040_TOML_KEYS: &[&str] = &[
+    "enable_enhance_all",
+    "ask_enhance_on_new_root",
+    "enhance_policy",
+];
+
+/// Rewrite a pre-0.4.0 `ublx.toml` / `.ublx.toml` in place: drop removed keys, keep still-valid keys.
+///
+/// Does **not** copy built-in snapshot excludes into the file. Returns `true` when the file was rewritten.
+#[must_use]
+pub fn rewrite_pre_040_toml_file(path: &Path) -> bool {
+    let Ok(raw) = fs::read_to_string(path) else {
+        return false;
+    };
+    let Ok(mut value) = toml::from_str::<toml::Value>(&raw) else {
+        warn!(
+            "{}: parse error during 0.4.0 migrate, leaving file unchanged",
+            path.display()
+        );
+        return false;
+    };
+    let Some(table) = value.as_table_mut() else {
+        return false;
+    };
+    let mut changed = false;
+    for key in PRE_040_TOML_KEYS {
+        if table.remove(*key).is_some() {
+            changed = true;
+        }
+    }
+    if !changed {
+        return false;
+    }
+    match toml::to_string_pretty(&value) {
+        Ok(updated) => {
+            if let Err(e) = fs::write(path, updated) {
+                warn!(
+                    "could not rewrite migrated config {}: {}",
+                    path.display(),
+                    e
+                );
+                return false;
+            }
+            true
+        }
+        Err(e) => {
+            warn!(
+                "could not serialize migrated config {}: {}",
+                path.display(),
+                e
+            );
+            false
+        }
+    }
+}
+
+/// Rewrite global, local, and last-applied cache tomls for this indexed root when they still have pre-0.4.0 keys.
+pub fn rewrite_pre_040_tomls(paths: &UblxPaths) {
+    if let Some(global) = paths.global_config()
+        && global.exists()
+    {
+        let _ = rewrite_pre_040_toml_file(&global);
+    }
+    if let Some(local) = paths.toml_path() {
+        let _ = rewrite_pre_040_toml_file(&local);
+    }
+    if let Some(cache) = paths.last_applied_config_path()
+        && cache.exists()
+    {
+        let _ = rewrite_pre_040_toml_file(&cache);
+    }
+}
+
 /// Merge `[[enhance_policy]]` for `rel_path` into local config (`.ublx.toml` or `ublx.toml`). Preserves other keys.
 pub fn write_local_enhance_policy(paths: &UblxPaths, rel_path: &str, policy: EnhancePolicy) {
     let path = paths.toml_path().unwrap_or_else(|| paths.hidden_toml());

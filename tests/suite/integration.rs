@@ -120,6 +120,259 @@ fn snapshot_only_writes_db_and_hidden_toml() {
     cleanup_integration_test_cache(&tmp);
 }
 
+fn write_pre_040_catalog(dir: &Path, snapshot_paths: &[&str], lens_paths: &[&str]) {
+    let paths = UblxPaths::new(dir);
+    paths.ensure_db_dir().expect("ubli cache dir");
+    let db = paths.db();
+    let conn = rusqlite::Connection::open(&db).expect("open pre-0.4.0 db");
+    conn.execute_batch(
+        "
+CREATE TABLE snapshot (
+    path TEXT PRIMARY KEY,
+    mtime_ns INTEGER NOT NULL,
+    size INTEGER NOT NULL,
+    hash BLOB,
+    category TEXT,
+    zahir_json TEXT
+);
+CREATE TABLE settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    num_threads INTEGER NOT NULL,
+    drive_type TEXT NOT NULL,
+    parallel_walk INTEGER NOT NULL,
+    config_source TEXT
+);
+CREATE TABLE delta_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_ns INTEGER NOT NULL,
+    path TEXT NOT NULL,
+    mtime_ns INTEGER,
+    size INTEGER,
+    hash BLOB,
+    delta_type TEXT NOT NULL
+);
+CREATE TABLE path (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    path TEXT NOT NULL UNIQUE
+);
+CREATE TABLE lens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE
+);
+CREATE TABLE lens_path (
+    lens_id INTEGER NOT NULL,
+    path_id INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    PRIMARY KEY (lens_id, path_id)
+);
+INSERT INTO settings (id, num_threads, drive_type, parallel_walk) VALUES (1, 1, 'SSD', 0);
+INSERT INTO lens (name) VALUES ('picks');
+",
+    )
+    .expect("pre-0.4.0 schema");
+    for (i, rel) in snapshot_paths.iter().enumerate() {
+        conn.execute(
+            "INSERT INTO snapshot (path, mtime_ns, size, category, zahir_json) VALUES (?1, 1, 1, 'Text', '')",
+            [*rel],
+        )
+        .unwrap();
+        if lens_paths.contains(rel) {
+            conn.execute("INSERT INTO path (path) VALUES (?1)", [*rel])
+                .unwrap();
+            conn.execute(
+                "INSERT INTO lens_path (lens_id, path_id, position)
+                 SELECT lens.id, path.id, ?1 FROM lens, path WHERE lens.name = 'picks' AND path.path = ?2",
+                rusqlite::params![i as i64, *rel],
+            )
+            .unwrap();
+        }
+    }
+}
+
+#[test]
+fn pre_040_catalog_is_detected_and_query_doctor_refuse_until_migrate() {
+    let tmp = unique_integration_dir("ublx_thi948_refuse");
+    cleanup_integration_test_cache(&tmp);
+    std::fs::write(tmp.join("keep.txt"), b"keep").unwrap();
+    std::fs::create_dir_all(tmp.join("target")).unwrap();
+    std::fs::write(tmp.join("target").join("secret.txt"), b"secret").unwrap();
+    write_pre_040_catalog(
+        &tmp,
+        &["keep.txt", "target/secret.txt"],
+        &["keep.txt", "target/secret.txt"],
+    );
+    std::fs::write(
+        tmp.join(".ublx.toml"),
+        "theme = \"Babel Blend\"\nhash = false\nshow_hidden_files = true\nenable_enhance_all = true\nask_enhance_on_new_root = true\nexclude = [\"secret_notes\"]\n\n[[enhance_policy]]\npath = \"vendor\"\npolicy = \"manual\"\n",
+    )
+    .unwrap();
+
+    let query = ublx_bin()
+        .args(["query", tmp.to_str().expect("utf8")])
+        .output()
+        .unwrap();
+    let query_out = combined_output(&query);
+    assert!(
+        !query.status.success(),
+        "query must refuse pre-0.4.0 catalog: {query_out}"
+    );
+    assert!(
+        query_out.contains("pre-0.4.0 catalog"),
+        "query refuse message: {query_out}"
+    );
+
+    let doctor = ublx_bin()
+        .args(["doctor", tmp.to_str().expect("utf8")])
+        .output()
+        .unwrap();
+    let doctor_out = combined_output(&doctor);
+    assert!(
+        !doctor.status.success(),
+        "doctor must refuse pre-0.4.0 catalog: {doctor_out}"
+    );
+    assert!(
+        doctor_out.contains("pre-0.4.0 catalog"),
+        "doctor refuse message: {doctor_out}"
+    );
+
+    let snap = ublx_bin()
+        .arg("--snapshot-only")
+        .arg(&tmp)
+        .output()
+        .unwrap();
+    assert!(
+        snap.status.success(),
+        "migrate snapshot failed: {}",
+        combined_output(&snap)
+    );
+
+    let toml = std::fs::read_to_string(tmp.join(".ublx.toml")).unwrap();
+    assert!(
+        !toml.contains("enable_enhance_all")
+            && !toml.contains("ask_enhance_on_new_root")
+            && !toml.contains("enhance_policy"),
+        "migrated toml must drop removed keys: {toml}"
+    );
+    assert!(toml.contains("Babel Blend"), "kept theme: {toml}");
+    assert!(toml.contains("secret_notes"), "kept user exclude: {toml}");
+    assert!(
+        !toml.contains("\"target\"") && !toml.contains("node_modules"),
+        "must not copy built-in excludes into toml: {toml}"
+    );
+
+    let query_ok = ublx_bin()
+        .args(["query", tmp.to_str().expect("utf8"), "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        query_ok.status.success(),
+        "query after migrate: {}",
+        combined_output(&query_ok)
+    );
+    let rows: Vec<serde_json::Value> =
+        serde_json::from_slice(&query_ok.stdout).expect("query json after migrate");
+    assert!(
+        rows.iter()
+            .any(|r| r.get("path").and_then(|p| p.as_str()) == Some("keep.txt")),
+        "keep.txt should remain after migrate: {rows:?}"
+    );
+    assert!(
+        rows.iter()
+            .all(|r| r.get("path").and_then(|p| p.as_str()) != Some("target/secret.txt")),
+        "excluded target path must be gone after migrate: {rows:?}"
+    );
+
+    let lenses = ublx_bin()
+        .args(["query", tmp.to_str().expect("utf8"), "--lenses", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        lenses.status.success(),
+        "lenses after migrate: {}",
+        combined_output(&lenses)
+    );
+    let lens_names: Vec<String> = serde_json::from_slice(&lenses.stdout).expect("lens names");
+    assert!(
+        lens_names.iter().any(|n| n == "picks"),
+        "lens names must be kept: {lens_names:?}"
+    );
+
+    let lens_rows = ublx_bin()
+        .args([
+            "query",
+            tmp.to_str().expect("utf8"),
+            "--lens",
+            "picks",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        lens_rows.status.success(),
+        "lens entries after migrate: {}",
+        combined_output(&lens_rows)
+    );
+    let lens_entries: Vec<serde_json::Value> =
+        serde_json::from_slice(&lens_rows.stdout).expect("lens entries");
+    assert!(
+        lens_entries
+            .iter()
+            .any(|r| r.get("path").and_then(|p| p.as_str()) == Some("keep.txt")),
+        "lens should keep surviving path: {lens_entries:?}"
+    );
+    assert!(
+        lens_entries
+            .iter()
+            .all(|r| r.get("path").and_then(|p| p.as_str()) != Some("target/secret.txt")),
+        "lens should drop excluded path: {lens_entries:?}"
+    );
+
+    let doctor_ok = ublx_bin()
+        .args(["doctor", tmp.to_str().expect("utf8")])
+        .output()
+        .unwrap();
+    assert!(
+        doctor_ok.status.success(),
+        "doctor after migrate: {}",
+        combined_output(&doctor_ok)
+    );
+
+    cleanup_integration_test_cache(&tmp);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[cfg(feature = "serve")]
+#[test]
+fn serve_refuses_pre_040_catalog_until_migrate() {
+    let tmp = unique_integration_dir("ublx_thi948_serve");
+    cleanup_integration_test_cache(&tmp);
+    std::fs::write(tmp.join("keep.txt"), b"keep").unwrap();
+    write_pre_040_catalog(&tmp, &["keep.txt"], &["keep.txt"]);
+
+    let serve = ublx_bin()
+        .args([
+            "serve",
+            tmp.to_str().expect("utf8"),
+            "--no-auto-snapshot",
+            "--port",
+            "18787",
+        ])
+        .output()
+        .unwrap();
+    let serve_out = combined_output(&serve);
+    assert!(
+        !serve.status.success(),
+        "serve must refuse pre-0.4.0 catalog: {serve_out}"
+    );
+    assert!(
+        serve_out.contains("pre-0.4.0 catalog"),
+        "serve refuse message: {serve_out}"
+    );
+
+    cleanup_integration_test_cache(&tmp);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
 #[test]
 fn snapshot_only_auto_zahir_enriches_json_without_enhance_all() {
     let tmp = std::env::current_dir()
@@ -174,6 +427,13 @@ fn snapshot_only_auto_zahir_enriches_json_without_enhance_all() {
         json_row.get("has_zahir").and_then(|v| v.as_bool()),
         Some(true),
         "built-in rule should auto-Zahir non-empty JSON: {json_row}"
+    );
+
+    let migrated_toml = std::fs::read_to_string(tmp.join(".ublx.toml")).unwrap();
+    assert!(
+        !migrated_toml.contains("enable_enhance_all")
+            && !migrated_toml.contains("ask_enhance_on_new_root"),
+        "snapshot-only should strip pre-0.4.0 Enhance-as-setting keys, got: {migrated_toml}"
     );
 
     let help = ublx_bin().arg("--help").output().unwrap();

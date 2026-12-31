@@ -16,6 +16,7 @@ pub mod paths;
 pub mod read;
 pub mod settings;
 pub mod util;
+pub mod version;
 pub mod zahir;
 pub mod zahir_run;
 pub mod zahir_status;
@@ -33,6 +34,11 @@ pub use util::{
     name_has_suffix_ignore_ascii_case, normalize_snapshot_rel_path_str,
     path_last_segment_has_suffix_ignore_ascii_case, snapshot_rel_path_buf,
     str_contains_ignore_ascii_case, try_validate_dir,
+};
+pub use version::{
+    CATALOG_VERSION, catalog_is_current_conn, catalog_needs_force_migrate,
+    catalog_version_from_conn, pre_040_refuse_message, prune_lens_paths_missing_from_snapshot,
+    refuse_if_pre_040, stamp_catalog_version,
 };
 pub use zahir::{
     ZahirFT, ZahirOutput, ZahirResult, file_type_from_metadata_name, get_zahir_output_by_path,

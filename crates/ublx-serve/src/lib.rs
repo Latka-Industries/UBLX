@@ -227,3 +227,62 @@ pub fn encode_entry_path(path: &str) -> String {
         .collect::<Vec<_>>()
         .join("/")
 }
+
+#[cfg(test)]
+mod migrate_tests {
+    use super::*;
+    use clap::Parser;
+    use std::fs;
+    use ublx_catalog::UblxPaths;
+
+    #[test]
+    fn serve_refuses_pre_040_catalog() {
+        let dir = std::env::temp_dir().join(format!(
+            "ublx-thi948-serve-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("unix epoch")
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        fs::write(dir.join("keep.txt"), b"keep").unwrap();
+        let paths = UblxPaths::new(&dir);
+        paths.ensure_db_dir().unwrap();
+        let conn = rusqlite::Connection::open(paths.db()).unwrap();
+        conn.execute_batch(
+            "
+CREATE TABLE snapshot (
+    path TEXT PRIMARY KEY,
+    mtime_ns INTEGER NOT NULL,
+    size INTEGER NOT NULL,
+    hash BLOB,
+    category TEXT,
+    zahir_json TEXT
+);
+INSERT INTO snapshot (path, mtime_ns, size, category, zahir_json)
+VALUES ('keep.txt', 1, 4, 'Text', '');
+",
+        )
+        .unwrap();
+        drop(conn);
+
+        let args = ServeCli::try_parse_from([
+            "ublx",
+            dir.to_str().unwrap(),
+            "--no-auto-snapshot",
+            "--port",
+            "18788",
+        ])
+        .unwrap();
+        let err = run(&args, StaticMount::None).expect_err("serve must refuse pre-0.4.0 catalog");
+        assert!(
+            err.to_string().contains("pre-0.4.0 catalog"),
+            "serve refuse message: {err}"
+        );
+
+        let _ = fs::remove_file(paths.db());
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

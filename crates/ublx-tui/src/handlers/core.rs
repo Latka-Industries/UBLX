@@ -143,7 +143,8 @@ fn run_tui_mode(
     } = launch;
     let (tx, rx) = mpsc::channel::<(usize, usize, usize)>();
     let tx_for_tui = tx.clone();
-    if !initial_prompt && ublx_opts.run_snapshot_on_startup {
+    let migrating = ublx_catalog::catalog_needs_force_migrate(db_path);
+    if !initial_prompt && (ublx_opts.run_snapshot_on_startup || migrating) {
         let dir_clone = dir_to_ublx.to_path_buf();
         let opts_clone = ublx_opts.clone();
         let prior_clone = prior_nefax.cloned();
@@ -192,7 +193,9 @@ fn run_tui_mode(
         startup: app::RunUblxStartupFlow {
             defer_first_snapshot: initial_prompt,
             pending_force_full_enhance_toast,
-            skip_startup_snapshot_spawn: !initial_prompt && !ublx_opts.run_snapshot_on_startup,
+            skip_startup_snapshot_spawn: !initial_prompt
+                && !ublx_opts.run_snapshot_on_startup
+                && !migrating,
         },
         right_pane_async_tx: Some(right_pane_tx),
     };

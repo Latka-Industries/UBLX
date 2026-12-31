@@ -10,6 +10,7 @@ use crate::db_ops::{
 };
 use crate::paths::UblxPaths;
 use crate::util;
+use crate::version::{refuse_if_pre_040, stamp_catalog_version};
 
 /// Paths for a catalog under an indexed directory (before opening).
 #[derive(Debug, Clone)]
@@ -80,6 +81,7 @@ pub fn open_catalog_for_read(dir: &Path) -> Result<CatalogHandle, anyhow::Error>
     };
     let conn = open_for_snapshot_tui_read(&read_path)
         .with_context(|| format!("failed to open catalog {}", read_path.display()))?;
+    refuse_if_pre_040(&conn, &catalog_paths.dir, &read_path)?;
     Ok(CatalogHandle {
         paths: catalog_paths,
         read_path,
@@ -102,6 +104,7 @@ pub fn open_placeholder_catalog(
         Connection::open_in_memory().context("failed to open in-memory placeholder catalog")?;
     conn.execute_batch(&UblxDbSchema::create_ublx_db_sql())
         .context("failed to apply schema to placeholder catalog")?;
+    stamp_catalog_version(&conn).context("failed to stamp placeholder catalog version")?;
     let read_path = catalog_paths.db_path.clone();
     Ok(CatalogHandle {
         paths: catalog_paths,

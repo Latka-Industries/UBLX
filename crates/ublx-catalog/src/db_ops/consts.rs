@@ -78,17 +78,26 @@ CREATE TABLE IF NOT EXISTS lens_path (
 CREATE INDEX IF NOT EXISTS idx_lens_path_lens_position ON lens_path (lens_id, position);
 ";
 
-    /// SQL to create all ublx tables (snapshot, settings, `delta_log`, path, lens, `lens_path`). Use when opening or creating the DB.
+    /// Catalog format version. Missing table / missing row / value other than [`crate::CATALOG_VERSION`] is pre-0.4.0.
+    pub const CREATE_CATALOG_META: &'static str = "
+CREATE TABLE IF NOT EXISTS catalog_meta (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    version TEXT NOT NULL
+);
+";
+
+    /// SQL to create all ublx tables (snapshot, settings, `delta_log`, path, lens, `lens_path`, `catalog_meta`). Use when opening or creating the DB.
     #[must_use]
     pub fn create_ublx_db_sql() -> String {
         format!(
-            "{}{}{}{}{}{}",
+            "{}{}{}{}{}{}{}",
             Self::CREATE_SNAPSHOT,
             Self::CREATE_SETTINGS,
             Self::CREATE_DELTA_LOG,
             Self::CREATE_PATH,
             Self::CREATE_LENS,
             Self::CREATE_LENS_PATH,
+            Self::CREATE_CATALOG_META,
         )
     }
 }

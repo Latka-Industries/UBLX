@@ -304,11 +304,21 @@ pub fn run(
     ublx_opts: &UblxOpts,
     prior_nefax: Option<&integrations::NefaxResult>,
 ) -> io::Result<(usize, usize, usize)> {
-    let db_path = UblxPaths::new(dir_to_ublx).db();
+    let paths = UblxPaths::new(dir_to_ublx);
+    crate::config::rewrite_pre_040_tomls(&paths);
+    let db_path = paths.db();
+    let migrating = ublx_catalog::catalog_needs_force_migrate(&db_path);
+    if migrating {
+        info!(
+            "force-migrating pre-0.4.0 catalog for {} (resnapshot under current excludes + Zahir rule)",
+            dir_to_ublx.display()
+        );
+    }
     if !db_ops::snapshot_has_indexed_paths(&db_path) {
         let _ = db_ops::UblxCleanup::delete_nefaxer_files(dir_to_ublx);
     }
     let (dir_to_ublx_abs, prior_zahir_json, prior_category) = pre_run_setup(dir_to_ublx);
+    let prior_nefax = if migrating { None } else { prior_nefax };
     let (nefax, diff) =
         run_nefax::<fn(&integrations::NefaxEntry)>(dir_to_ublx, ublx_opts, prior_nefax, None)?;
     let nefax = integrations::nefax_collapse_zarr_inners(nefax);

@@ -98,6 +98,7 @@ fn setup_workspace_and_db(
         db_ops::ensure_ublx_and_db(&dir_to_ublx),
         "failed to set up ublx db: {}",
     );
+    config::rewrite_pre_040_tomls(&paths);
     info!("db: {}", db_path.display());
 
     (
@@ -225,6 +226,10 @@ fn run_app_and_postprocess(inv: RunAppInvocation<'_>) {
     }
 }
 
+fn db_ops_catalog_needs_migrate(db_path: &Path) -> bool {
+    ublx::catalog::catalog_needs_force_migrate(db_path)
+}
+
 /// First positional DIR, or `.` when none were given.
 fn single_index_dir(args: &cli_parser::Args) -> PathBuf {
     args.dir_to_ublx
@@ -333,6 +338,14 @@ fn main() {
         had_index_db_before_ensure,
         had_any_cached_db_before_this_root,
     );
+
+    if headless_mode_flags.export && db_ops_catalog_needs_migrate(&db_path) {
+        eprintln!(
+            "error: {}",
+            ublx::catalog::pre_040_refuse_message(&dir_to_ublx, &db_path)
+        );
+        std::process::exit(1);
+    }
 
     let (prior_nefax_owned, tui_start, cached_settings) =
         load_startup_db_data(headless_mode_flags, &dir_to_ublx, &db_path);
