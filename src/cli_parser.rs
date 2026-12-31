@@ -32,13 +32,15 @@ pub struct Args {
     pub themes: bool,
 }
 
-/// Headless catalog subcommands (`query`, `doctor`, and optionally `serve`).
+/// Headless catalog subcommands (`query`, `doctor`, `roots`, and optionally `serve`).
 #[derive(Subcommand, Debug)]
 pub enum Commands {
     /// Query the `.ublx` catalog (list / detail / delta / lenses)
     Query(QueryCli),
     /// Diagnose `.ublx` DB / path / schema
     Doctor(DoctorCli),
+    /// List indexed roots with snapshot time, row count, and Zahir presence
+    Roots(RootsCli),
     /// Serve a local read-only HTTP API over the `.ublx` catalog
     #[cfg(feature = "serve")]
     Serve(ServeCli),
@@ -122,6 +124,16 @@ pub struct DoctorCli {
     /// Run even if a snapshot appears in progress (tmp + wal/shm present)
     #[arg(long)]
     pub force: bool,
+}
+
+/// `ublx roots`
+#[derive(Parser, Debug)]
+pub struct RootsCli {
+    #[command(flatten)]
+    pub remote: RemoteCli,
+    /// Emit JSON instead of a human table
+    #[arg(long)]
+    pub json: bool,
 }
 
 /// Headless indexing flag

@@ -10,6 +10,7 @@
 //! closures instead of app options.
 
 pub mod db_ops;
+pub mod freshness;
 pub mod nefax;
 pub mod open;
 pub mod paths;
