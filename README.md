@@ -113,7 +113,7 @@ See `ublx --help`, `ublx query --help`, `ublx doctor --help`, `ublx roots --help
 
 **Default excludes.** Built-in snapshot skip names live in the binary: `target`, `node_modules`, `dist`, `build`, `out`, `object`, `.venv`, `venv`, `__pycache__`, `.mypy_cache`, `.ruff_cache`, `.pytest_cache`, `.next`, `coverage`, `.env`, `.env.*`, `.git`. Keep `.github`. User `exclude` still **appends**. Defaults are not copied into `.ublx.toml` / `ublx.toml`. Implicit names also skipped: `.nefaxer`, `ublx.toml`, `.ublx.toml`, `ublx-export`.
 
-**Force-migrate.** Pre-0.4.0 catalogs and tomls are not kept readable. The first 0.4.0 snapshot rewrites the ubli in place, resnapshots under current excludes and the Zahir rule, keeps lenses, and drops lens paths that no longer exist after excludes. Global and local `ublx.toml` / `.ublx.toml` drop `enable_enhance_all`, `ask_enhance_on_new_root`, and `[[enhance_policy]]`. `query` / `doctor` / `serve` refuse a pre-0.4.0 DB until that migrate + snapshot finish.
+**Force-migrate.** Pre-0.4.0 catalogs and tomls are not kept readable. The first 0.4.0 snapshot rewrites the ubli in place, resnapshots under current excludes and the Zahir rule, keeps lenses, and drops lens paths that no longer exist after excludes. Global and local `ublx.toml` / `.ublx.toml` drop `enable_enhance_all` and `ask_enhance_on_new_root`. Subtree `[[enhance_policy]]` stays; `manual` still skips auto-Zahir for that folder. `query` / `doctor` / `serve` refuse a pre-0.4.0 DB until that migrate + snapshot finish.
 
 ## Documentation
 
