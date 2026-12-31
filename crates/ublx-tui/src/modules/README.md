@@ -6,9 +6,9 @@ Small, named features used from handlers and UI: their own state and/or key hand
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
 | **theme_selector** | Open selector (Command Mode: **Ctrl+A**, then **t**), handle j/k/Enter/Esc, apply theme, toast.                                     |
 | **settings**       | First-tick toast, config watcher for hot reload (`settings/`); bool rows edit merged overlay keys (e.g. `run_snapshot_on_startup`). |
-| **first_run**      | First-run prompt to choose default `enable_enhance_all` and write local config.                                                     |
-| **enhance_policy** | Quick actions (spacebar) flow to set per-subtree `[[enhance_policy]]` (auto vs manual batch Zahir).                                 |
-| **enhance**        | Per-file “Enhance with ZahirScan” when global enhance is off.                                                                       |
+| **first_run**      | First-run setup that writes local config. Enhance-as-setting (`enable_enhance_all`) is gone in 0.4.0.                                 |
+| **enhance_policy** | Quick actions (spacebar) flow to set per-subtree `[[enhance_policy]]` (`manual` skips auto-Zahir).                                 |
+| **enhance**        | Per-file “Enhance with ZahirScan” update after snapshot.                                                                           |
 | **dupe_finder**    | Spawn duplicate detection in background; on result, toast or switch to Duplicates tab.                                              |
 | **opener**         | Open (Terminal) / Open (GUI) from context menu.                                                                                     |
 | **lenses**         | Add to lens, create/rename/delete lens; lens menu and confirm flows.                                                                |

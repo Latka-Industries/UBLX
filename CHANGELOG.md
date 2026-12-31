@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Agent CLI: `ublx roots --json` with path, last snapshot time, row count, and catalog `has_zahir`; `GET /roots` keeps `{path, current}` and adds those discovery fields ([THI-946](https://linear.app/thicclatka/issue/THI-946))
 - `--json` `schema_version: 1` on query, doctor, and roots; query and doctor report `last_snapshot_ns` and `tree_newer_than_db`
+- Docs: 0.4.0 catalog contract — one folder → one ubli, linked `ublx-*` crates, batch `--snapshot-only` / `--children`, agent loop, default excludes, JSON schema version, force-migrate ([THI-947](https://linear.app/thicclatka/issue/THI-947))
 
 ## [0.3.2] - 2026-11-15
 

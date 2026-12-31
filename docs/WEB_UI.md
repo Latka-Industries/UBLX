@@ -16,7 +16,9 @@ Work lands as **mini-PRs onto long-lived `dev`**, then a fat PR `dev` → `main`
 
 Optional **embedded catalog browser** for `ublx serve`: the TUI experience in a browser — same chrome, focus model, hotkeys, viewers, and theme personality — not a thin dashboard over JSON.
 
-Default crates.io install is **TUI-only** (no `ublx serve`). Opt in with `cargo install ublx --features serve` (API) or `--features ui` (API + SPA assets in the crate tarball as `assets/web-ui/`). **Homebrew** builds with `--features ui` (Embedded) by default.
+Default crates.io install is **TUI + query/doctor/roots** (no `ublx serve`). Opt in with `cargo install ublx --features serve` (API) or `--features ui` (API + SPA assets in the crate tarball as `assets/web-ui/`). **Homebrew** builds with `--features ui` (Embedded) by default.
+
+**0.4.0 packaging.** Users install **`ublx`**. Every `ublx-*` crate is published, including **`ublx-web`**, at the linked workspace version (**`0.4.0` at this release**). `ublx-web` on crates.io is the published WASM UI **source**. `ublx` still does not Cargo-depend on it: `cargo install` cannot build the SPA (wasm-bindgen + Tailwind). `--features ui` still embeds `assets/web-ui/` from the `ublx` tarball. Homebrew / git / source builds remain valid.
 
 ---
 
@@ -49,7 +51,7 @@ Dev loop may use `StaticMount::Dir("…/dist")` / `UBLX_WEB_DIST` so assets rebu
 
 ```toml
 [features]
-default = ["tui", "zahir-netcdf"]     # TUI + query/doctor; no serve
+default = ["tui", "zahir-netcdf"]     # TUI + query/doctor/roots; no serve
 tui = []                             # declarative; compile-out later (THI-213)
 serve = ["dep:axum", "dep:panza"]    # `ublx serve` HTTP API
 ui = ["serve", "dep:rust-embed"]     # implies serve + embeds assets/web-ui/
@@ -57,13 +59,14 @@ ui = ["serve", "dep:rust-embed"]     # implies serve + embeds assets/web-ui/
 
 Rules:
 
-- Default binary is **TUI + query/doctor**; **no** axum/panza; **no** Leptos.
+- Default binary is **TUI + query/doctor/roots**; **no** axum/panza; **no** Leptos.
 - `--features serve` enables `ublx serve` (panza + axum).
 - `--features ui` implies `serve` and enables embedded assets (`StaticMount::Embedded` — [`web_embed.rs`](../src/cli/serve/web_embed.rs)).
 - `UBLX_WEB_DIST` overrides to `StaticMount::Dir` for the `mise run web` rebuild loop (no host recompile).
 - Do **not** hide API-only serve behind `ui` alone — use `--features serve` without `ui`.
 - Workspace crate **`crates/ublx-web/`** is WASM CSR only. `ublx` does **not** Cargo-depend on it. Host embedding lives in `ublx` via rust-embed of **`assets/web-ui/`** (synced from `crates/ublx-web/dist/` by `build.sh`).
-- `cargo install ublx` → TUI + query/doctor. `cargo install ublx --features serve` → + API. `cargo install ublx --features ui` → + SPA. Homebrew / source `build.sh` also produce Embedded builds.
+- 0.4.0: publish `ublx-web` (UI source) with the other `ublx-*` crates at the workspace version. Users still `cargo install ublx`, not `ublx-web`.
+- `cargo install ublx` → TUI + query/doctor/roots. `cargo install ublx --features serve` → + API. `cargo install ublx --features ui` → + SPA (`assets/web-ui/` in the tarball). Homebrew / source `build.sh` also produce Embedded builds.
 
 ### Build story
 
@@ -299,3 +302,4 @@ Feature-enabled `ublx serve` is a **keyboard-usable TUI-shaped browser**: modes,
 - In-repo CLI notes: [`src/cli/README.md`](../src/cli/README.md)
 - Roadmap: [`docs/ROADMAP.md`](ROADMAP.md)
 - Public CLI: [ublx.dev CLI — serve](https://ublx.dev/cli#ublx-serve)
+- 0.4.0 catalog spec: [THI-939](https://linear.app/thicclatka/issue/THI-939) / [UBLX PR 105](https://github.com/Latka-Industries/UBLX/pull/105)

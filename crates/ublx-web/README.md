@@ -4,6 +4,8 @@ Leptos CSR + [leptos-shadcn-ui](https://github.com/cloud-shuttle/leptos-shadcn-u
 
 WASM CSR crate. The host does **not** Cargo-depend on `ublx-web`; it embeds via `ublx` feature `ui` / [`web_embed.rs`](../../src/cli/serve/web_embed.rs) reading **`assets/web-ui/`** (synced from `dist/` by `build.sh`). Those assets ship in the crates.io tarball for `cargo install ublx --features ui`.
 
+0.4.0 publishes `ublx-web` on crates.io as the UI **source** crate, at the same workspace version as `ublx` and the other `ublx-*` crates. Users install **`ublx`**, not `ublx-web`. `cargo install ublx --features ui` still embeds `assets/web-ui/` from the `ublx` tarball. docs.rs target: `wasm32-unknown-unknown`.
+
 ## Layout
 
 | Module        | Role                                                           |
