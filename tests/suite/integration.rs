@@ -442,13 +442,10 @@ fn snapshot_only_batch_explicit_dirs_each_get_own_catalog() {
     );
     let text = combined_output(&out);
     assert!(
-        text.contains(": created"),
-        "expected created result lines: {text}"
+        text.contains("created"),
+        "expected created progress: {text}"
     );
-    assert!(
-        text.contains("summary: created=") && text.contains("failed="),
-        "expected batch summary: {text}"
-    );
+    assert!(text.contains("2 created"), "expected batch summary: {text}");
 
     let paths_a = UblxPaths::new(&a);
     let paths_b = UblxPaths::new(&b);
@@ -488,7 +485,7 @@ fn snapshot_only_batch_explicit_dirs_each_get_own_catalog() {
     );
     let nested_text = combined_output(&nested_out);
     assert!(
-        nested_text.contains(": refreshed") && nested_text.contains(": created"),
+        nested_text.contains("refreshed") && nested_text.contains("created"),
         "nested batch should refresh a and create nested: {nested_text}"
     );
     let paths_nested = UblxPaths::new(&nested);
@@ -542,10 +539,10 @@ fn snapshot_only_children_immediate_subdirs_skip_hidden_and_artifacts() {
         combined_output(&out)
     );
     let text = combined_output(&out);
-    assert!(text.contains(": created"), "expected created lines: {text}");
-    assert!(text.contains(": skipped"), "expected skipped lines: {text}");
+    assert!(text.contains("created"), "expected created lines: {text}");
+    assert!(text.contains("skipped"), "expected skipped lines: {text}");
     assert!(
-        text.contains("skipped=") && text.contains("failed=0"),
+        text.contains("skipped"),
         "expected skip counts in summary: {text}"
     );
 
@@ -614,9 +611,9 @@ fn snapshot_only_batch_continues_after_failed_root() {
         "batch with a failed root must exit non-zero"
     );
     let text = combined_output(&out);
-    assert!(text.contains(": failed"), "expected failed line: {text}");
+    assert!(text.contains("failed"), "expected failed line: {text}");
     assert!(
-        text.contains(": created") || text.contains(": refreshed"),
+        text.contains("created") || text.contains("refreshed"),
         "remaining root should still run: {text}"
     );
     assert!(
@@ -683,6 +680,107 @@ fn snapshot_only_single_root_still_works() {
     assert!(UblxPaths::new(&tmp).db().exists());
     let paths = query_snapshot_paths(&tmp);
     assert!(paths.iter().any(|p| p == "keep.txt"), "{paths:?}");
+    cleanup_integration_test_cache(&tmp);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn snapshot_only_default_log_is_info_and_honors_rust_log() {
+    let tmp = unique_integration_dir("ublx_log_info");
+    cleanup_integration_test_cache(&tmp);
+    std::fs::write(tmp.join("keep.txt"), b"k").unwrap();
+
+    let default = ublx_bin()
+        .env_remove("RUST_LOG")
+        .arg("--snapshot-only")
+        .arg(&tmp)
+        .output()
+        .unwrap();
+    assert!(
+        default.status.success(),
+        "default snapshot-only failed: {}",
+        combined_output(&default)
+    );
+    let default_err = String::from_utf8_lossy(&default.stderr);
+    assert!(
+        !default_err.contains(" DEBUG "),
+        "default --snapshot-only must not force debug: {default_err}"
+    );
+    assert!(
+        !default_err.contains("[UBLX INFO"),
+        "default --snapshot-only should print pretty progress, not log records: {default_err}"
+    );
+    assert!(
+        default_err.contains("folder")
+            && default_err.contains("paths")
+            && default_err.contains("changes")
+            && default_err.contains("zahir")
+            && default_err.contains("status")
+            && default_err.contains("---")
+            && default_err.contains("/path")
+            && (default_err.contains("created") || default_err.contains("refreshed")),
+        "expected pretty snapshot header and progress: {default_err}"
+    );
+
+    let info = ublx_bin()
+        .env("RUST_LOG", "info")
+        .arg("--snapshot-only")
+        .arg(&tmp)
+        .output()
+        .unwrap();
+    assert!(
+        info.status.success(),
+        "RUST_LOG=info snapshot-only failed: {}",
+        combined_output(&info)
+    );
+    let info_err = String::from_utf8_lossy(&info.stderr);
+    assert!(
+        info_err.contains("[UBLX INFO") && info_err.contains("indexing directory:"),
+        "RUST_LOG=info should keep the log format: {info_err}"
+    );
+    assert!(
+        !info_err.contains(" DEBUG "),
+        "RUST_LOG=info must not force debug: {info_err}"
+    );
+
+    let debug = ublx_bin()
+        .env("RUST_LOG", "debug")
+        .arg("--snapshot-only")
+        .arg(&tmp)
+        .output()
+        .unwrap();
+    assert!(
+        debug.status.success(),
+        "RUST_LOG=debug snapshot-only failed: {}",
+        combined_output(&debug)
+    );
+    let debug_err = String::from_utf8_lossy(&debug.stderr);
+    assert!(
+        debug_err.contains(" DEBUG "),
+        "RUST_LOG=debug should show debug lines: {debug_err}"
+    );
+    assert!(
+        debug_err.contains("UBLX CONFIG:"),
+        "RUST_LOG=debug should dump config: {debug_err}"
+    );
+
+    let warn = ublx_bin()
+        .env("RUST_LOG", "warn")
+        .arg("--snapshot-only")
+        .arg(&tmp)
+        .output()
+        .unwrap();
+    assert!(
+        warn.status.success(),
+        "RUST_LOG=warn snapshot-only failed: {}",
+        combined_output(&warn)
+    );
+    let warn_err = String::from_utf8_lossy(&warn.stderr);
+    assert!(
+        !warn_err.contains(" DEBUG ") && !warn_err.contains(" INFO "),
+        "RUST_LOG=warn must hide info/debug: {warn_err}"
+    );
+
     cleanup_integration_test_cache(&tmp);
     let _ = std::fs::remove_dir_all(&tmp);
 }

@@ -9,6 +9,7 @@ pub mod integrations;
 pub mod lenses;
 pub mod orchestrator;
 pub mod snapshot_pipeline;
+pub mod snapshot_progress;
 pub mod tokio_rt;
 pub mod utils;
 

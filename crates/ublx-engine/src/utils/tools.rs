@@ -295,21 +295,31 @@ fn path_colored(target: &str) -> String {
 }
 
 /// Build a logger for `--snapshot-only` without the TUI.
+///
+/// Default is pretty progress on stderr, with the logger at warn so Nefaxer info
+/// lines stay hidden. `RUST_LOG` restores the `[UBLX LEVEL target]` format and
+/// overrides the filter. Debug stays off unless requested.
 pub fn build_logger_snapshot_only_no_tui() {
-    init_cli_env_logger(log::LevelFilter::Debug);
+    let pretty = rust_log_unset();
+    crate::snapshot_progress::set_pretty(pretty);
+    init_cli_env_logger(if pretty { "warn" } else { "info" });
     debug!("UBLX snapshot-only logger enabled");
+}
+
+fn rust_log_unset() -> bool {
+    std::env::var_os("RUST_LOG").is_none_or(|value| value.is_empty())
 }
 
 /// Logger for headless catalog subcommands.
 ///
 /// `query` / `doctor` stay at warn (quiet stdout). `serve` uses info so panza’s listen URL shows.
+/// `RUST_LOG` overrides the default in both cases.
 pub fn build_logger_cli_subcommand(level: log::LevelFilter) {
-    init_cli_env_logger(level);
+    init_cli_env_logger(&level.to_string().to_ascii_lowercase());
 }
 
-fn init_cli_env_logger(level: log::LevelFilter) {
-    env_logger::Builder::from_default_env()
-        .filter_level(level)
+fn init_cli_env_logger(default_filter: &str) {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or(default_filter))
         .format(|buf, record| {
             let ublx = UBLX_NAMES
                 .pkg_name

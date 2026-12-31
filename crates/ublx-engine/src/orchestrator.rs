@@ -1,4 +1,4 @@
-use log::{debug, error};
+use log::{debug, error, info};
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -150,6 +150,19 @@ fn write_status(dir_to_ublx: &Path, status: &ZahirQueueStatus) {
     }
 }
 
+fn note_zahir_progress(dir_to_ublx: &Path, queued: usize, done: usize, budget_hit: bool) {
+    write_status(
+        dir_to_ublx,
+        &ZahirQueueStatus {
+            state: ZahirQueueState::Running,
+            queued,
+            done,
+            budget_hit,
+        },
+    );
+    crate::snapshot_progress::zahir_progress(done, queued);
+}
+
 fn patch_output(
     dir_to_ublx: &Path,
     dir_to_ublx_abs: &Path,
@@ -229,15 +242,7 @@ fn run_auto_zahir_and_patch(
                 error!("failed to patch zahir_json for {rel}: {e}");
             }
             done += 1;
-            write_status(
-                dir_to_ublx,
-                &ZahirQueueStatus {
-                    state: ZahirQueueState::Running,
-                    queued: selected_rel.len(),
-                    done,
-                    budget_hit,
-                },
-            );
+            note_zahir_progress(dir_to_ublx, selected_rel.len(), done, budget_hit);
         }
     } else {
         let ublx_opts_for_zahir = ublx_opts.clone();
@@ -254,15 +259,7 @@ fn run_auto_zahir_and_patch(
         while let Ok((path_abs, output)) = output_rx.recv() {
             patch_output(dir_to_ublx, dir_to_ublx_abs, &db_path, &path_abs, &output);
             done += 1;
-            write_status(
-                dir_to_ublx,
-                &ZahirQueueStatus {
-                    state: ZahirQueueState::Running,
-                    queued: selected_rel.len(),
-                    done,
-                    budget_hit,
-                },
-            );
+            note_zahir_progress(dir_to_ublx, selected_rel.len(), done, budget_hit);
         }
         match zahir_handle.join() {
             Ok(Ok(r)) => {
@@ -317,12 +314,18 @@ pub fn run(
     let nefax = integrations::nefax_collapse_zarr_inners(nefax);
     let diff = integrations::nefax_diff_collapse_zarr_inners(diff);
 
-    debug!(
+    info!(
         "indexed {} paths (added: {}, removed: {}, modified: {})",
         nefax.len(),
         diff.added.len(),
         diff.removed.len(),
         diff.modified.len()
+    );
+    crate::snapshot_progress::indexed(
+        nefax.len(),
+        diff.added.len(),
+        diff.removed.len(),
+        diff.modified.len(),
     );
 
     let batch_zahir = batch_zahir_predicate(ublx_opts);
@@ -355,11 +358,16 @@ pub fn run(
         prior_zahir_json: &prior_zahir_json,
     };
     let selection = select_auto_zahir(auto_zahir_candidates(&nefax, &ctx));
-    debug!(
+    info!(
         "auto-Zahir on {} paths (budget_hit={}, bytes={})",
         selection.rel_paths.len(),
         selection.budget_hit,
         selection.selected_bytes
+    );
+    crate::snapshot_progress::auto_zahir(
+        selection.rel_paths.len(),
+        selection.budget_hit,
+        selection.selected_bytes,
     );
     run_auto_zahir_and_patch(
         dir_to_ublx,
