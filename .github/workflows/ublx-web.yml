@@ -16,6 +16,11 @@ on:
       - ".github/workflows/ublx-web.yml"
       - "!**/*.md"
 
+# New PR pushes cancel the previous in-flight run for that PR. Main/dev pushes finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   web-check:
     name: web-check (fmt + clippy wasm32)

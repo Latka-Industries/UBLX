@@ -44,6 +44,11 @@ on:
       - ".github/scripts/ci-deps-windows-*"
       - "!**/*.md"
 
+# New PR pushes cancel the previous in-flight run for that PR. Main/dev pushes finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     name: Test (${{ matrix.label }})
