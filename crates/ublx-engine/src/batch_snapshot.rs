@@ -200,6 +200,7 @@ fn snapshot_one_root_inner(dir: &Path) -> Result<(PathBuf, bool), (PathBuf, Stri
     let created = !paths.db().exists();
     let db_path = db_ops::ensure_ublx_and_db(&root)
         .map_err(|e| (root.clone(), format!("failed to set up ublx db: {e}")))?;
+    crate::config::rewrite_pre_040_tomls(&paths);
     let prior_nefax = try_load_prior_nefax(&root, &db_path)
         .map_err(|e| (root.clone(), format!("failed to load snapshot: {e}")))?;
     let cached_settings = db_ops::load_settings_from_db(&db_path).ok().flatten();

@@ -483,6 +483,103 @@ fn nefaxer_env_glob_matches_dotenv_variants_and_not_github() {
 }
 
 #[test]
+fn rewrite_pre_040_toml_strips_removed_keys_and_keeps_user_settings() {
+    use crate::rewrite_pre_040_toml_file;
+    let path = std::env::temp_dir().join(format!(
+        "ublx-thi-948-toml-{}-{}.toml",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system time before unix epoch")
+            .as_nanos()
+    ));
+    std::fs::write(
+        &path,
+        r#"
+theme = "Babel Blend"
+hash = true
+show_hidden_files = true
+enable_enhance_all = true
+ask_enhance_on_new_root = false
+exclude = ["secret_notes"]
+
+[[enhance_policy]]
+path = "vendor"
+policy = "manual"
+
+[layout]
+left_pct = 10
+middle_pct = 30
+right_pct = 60
+"#,
+    )
+    .unwrap();
+    assert!(rewrite_pre_040_toml_file(&path));
+    let rewritten = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        !rewritten.contains("enable_enhance_all"),
+        "stripped enable_enhance_all: {rewritten}"
+    );
+    assert!(
+        !rewritten.contains("ask_enhance_on_new_root"),
+        "stripped ask_enhance_on_new_root: {rewritten}"
+    );
+    assert!(
+        rewritten.contains("enhance_policy"),
+        "kept subtree enhance_policy: {rewritten}"
+    );
+    assert!(
+        rewritten.contains("vendor"),
+        "kept enhance_policy path: {rewritten}"
+    );
+    assert!(rewritten.contains("Babel Blend"), "kept theme: {rewritten}");
+    assert!(
+        rewritten.contains("secret_notes"),
+        "kept user exclude: {rewritten}"
+    );
+    assert!(
+        rewritten.contains("show_hidden_files"),
+        "kept hidden files: {rewritten}"
+    );
+    assert!(rewritten.contains("hash"), "kept hash: {rewritten}");
+    for builtin in crate::DEFAULT_SNAPSHOT_EXCLUDE {
+        assert!(
+            !rewritten.contains(&format!("\"{builtin}\"")),
+            "must not copy built-in exclude {builtin} into toml: {rewritten}"
+        );
+    }
+    let overlay: UblxOverlay = toml::from_str(&rewritten).unwrap();
+    assert_eq!(overlay.theme.as_deref(), Some("Babel Blend"));
+    assert_eq!(
+        overlay.exclude.as_deref(),
+        Some(["secret_notes".to_string()].as_slice())
+    );
+    assert_eq!(overlay.hash, Some(true));
+    let policies = overlay.enhance_policy.expect("kept enhance_policy");
+    assert_eq!(policies.len(), 1);
+    assert_eq!(policies[0].path, "vendor");
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn rewrite_pre_040_toml_is_noop_when_already_current() {
+    use crate::rewrite_pre_040_toml_file;
+    let path = std::env::temp_dir().join(format!(
+        "ublx-thi-948-toml-current-{}-{}.toml",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system time before unix epoch")
+            .as_nanos()
+    ));
+    let body = "theme = \"default\"\nexclude = [\"secret_notes\"]\n";
+    std::fs::write(&path, body).unwrap();
+    assert!(!rewrite_pre_040_toml_file(&path));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), body);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
 fn default_overlay_for_new_file_does_not_write_snapshot_defaults() {
     use crate::default_overlay_for_new_file;
     let overlay = default_overlay_for_new_file("default");

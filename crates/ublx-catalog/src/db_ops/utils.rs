@@ -70,12 +70,17 @@ pub fn ensure_ublx_and_db(dir_to_ublx: &Path) -> Result<PathBuf, anyhow::Error> 
     let paths = UblxPaths::new(dir_to_ublx);
     let _ = paths.ensure_db_dir()?;
     let path = paths.db();
+    let existed = path.exists();
     let conn = Connection::open(&path)?;
     conn.execute_batch(&UblxDbSchema::create_ublx_db_sql())?;
     let _ = conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_snapshot_category_path ON snapshot (category, path)",
         [],
     );
+    // New empty catalogs are 0.4.0. Existing pre-0.4.0 files stay unstamped until snapshot rewrite.
+    if !existed {
+        crate::stamp_catalog_version(&conn)?;
+    }
     Ok(path)
 }
 
@@ -352,7 +357,13 @@ impl NefaxFromGivenDB {
     ///
     /// Returns [`anyhow::Error`] on `SQLite` open/query errors.
     pub fn load_nefax_from_given_db(self) -> Result<Option<NefaxResult>, anyhow::Error> {
+        if !self.db_path_to_use.exists() {
+            return Ok(None);
+        }
         let conn = Connection::open(&self.db_path_to_use)?;
+        if !crate::catalog_is_current_conn(&conn) {
+            return Ok(None);
+        }
         let query = UblxDbStatements::create_query_for_nefax_from_db(&self.table_name);
 
         let mut stmt = conn.prepare(&query)?;

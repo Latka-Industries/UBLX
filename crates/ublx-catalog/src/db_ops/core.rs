@@ -130,6 +130,16 @@ pub fn load_tui_start_data(db_path: &Path) -> Result<TuiStartLoad, anyhow::Error
     };
     let t0 = Instant::now();
     let conn = open_for_tui_start_read(&read_path)?;
+    // No compatibility reader: pre-0.4.0 snapshot rows stay unread until force-migrate snapshot.
+    if !crate::catalog_is_current_conn(&conn) {
+        return Ok(TuiStartLoad {
+            prior_nefax: None,
+            cached_settings: None,
+            categories: Vec::new(),
+            rows: Vec::new(),
+            lens_names: Vec::new(),
+        });
+    }
     let cached_settings = load_settings_from_conn(&conn).ok().flatten();
     let lens_names = load_lens_names_from_conn(&conn).unwrap_or_default();
 
@@ -230,6 +240,8 @@ fn write_settings_copy_previous_write_delta_log(
         Ok(())
     })?;
     copy_previous_aux_tables(conn, live_db_path)?;
+    crate::prune_lens_paths_missing_from_snapshot(conn)?;
+    crate::stamp_catalog_version(conn)?;
     in_transaction(conn, |tx| {
         write_delta_log(tx, nefax, diff)?;
         Ok(())
@@ -490,11 +502,16 @@ fn copy_previous_aux_tables(conn: &Connection, live_db_path: &Path) -> Result<()
     let path_str = path_str_for_attach(live_db_path)?;
     conn.execute(UblxDbStatements::ATTACH_OLD_DB, rusqlite::params![path_str])?;
 
-    let copied = match conn.query_row(UblxDbStatements::SELECT_COUNT_DELTA_LOG_ROWS, [], |row| {
-        row.get::<_, i64>(0)
-    }) {
-        Ok(1) => conn.execute(UblxDbStatements::COPY_PREVIOUS_DELTA_LOG, [])?,
-        _ => 0,
+    // Pre-0.4.0 snapshot history is not reused; lenses still copy below.
+    let copied = if attached_old_is_pre_040(conn) {
+        0
+    } else {
+        match conn.query_row(UblxDbStatements::SELECT_COUNT_DELTA_LOG_ROWS, [], |row| {
+            row.get::<_, i64>(0)
+        }) {
+            Ok(1) => conn.execute(UblxDbStatements::COPY_PREVIOUS_DELTA_LOG, [])?,
+            _ => 0,
+        }
     };
     if copied > 0 {
         log::debug!("copied {copied} previous delta_log rows into tmp");
@@ -514,6 +531,30 @@ fn copy_previous_aux_tables(conn: &Connection, live_db_path: &Path) -> Result<()
 
     conn.execute(UblxDbStatements::DETACH_OLD_DB, [])?;
     Ok(())
+}
+
+/// True when the attached `old` catalog is missing [`crate::CATALOG_VERSION`].
+fn attached_old_is_pre_040(conn: &Connection) -> bool {
+    let has_table: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM old.sqlite_master WHERE type='table' AND name='catalog_meta'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
+    if has_table != 1 {
+        return true;
+    }
+    let version: Option<String> = conn
+        .query_row(
+            "SELECT version FROM old.catalog_meta WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten();
+    version.as_deref() != Some(crate::CATALOG_VERSION)
 }
 
 fn write_delta_log(
@@ -625,6 +666,9 @@ fn load_snapshot_rel_path_string_map(
         return Ok(HashMap::new());
     }
     let conn = Connection::open(db_path)?;
+    if !crate::catalog_is_current_conn(&conn) {
+        return Ok(HashMap::new());
+    }
     let mut stmt = conn.prepare(sql)?;
     let rows = stmt.query_map([], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
