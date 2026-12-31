@@ -17,7 +17,6 @@ use ratatui::prelude::CrosstermBackend;
 use crate::app;
 use crate::config;
 use crate::engine::db_ops::{self, TuiStartPreload};
-use crate::engine::orchestrator;
 use crate::integrations::NefaxResult;
 use crate::layout::setup;
 use crate::modules::first_run;
@@ -99,7 +98,7 @@ fn headless_export_zahir_mode(dir_to_ublx: &Path, db_path: &Path) -> std::io::Re
             let dest = dir_to_ublx.join(config::UBLX_NAMES.zahir_export_dir_name);
             if n == 0 {
                 debug!(
-                    "export: wrote 0 Zahir JSON files under {}; run `ublx --full-snapshot --export` for a full pass, or tune enhance policy in config",
+                    "export: wrote 0 Zahir JSON files under {}; run `ublx --snapshot-only --export` so auto-Zahir can fill the catalog first",
                     dest.display()
                 );
             } else {
@@ -166,8 +165,7 @@ fn run_tui_mode(
     } else {
         (db_ops::load_lens_names(db_path).unwrap_or_default(), None)
     };
-    let pending_force_full_enhance_toast =
-        !initial_prompt && orchestrator::should_force_full_zahir(ublx_opts);
+    let pending_force_full_enhance_toast = false;
     if !initial_prompt {
         let _ = config::record_ublx_session_open(dir_to_ublx);
     }

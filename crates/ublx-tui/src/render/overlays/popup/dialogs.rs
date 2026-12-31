@@ -149,23 +149,6 @@ pub fn render_file_delete_confirm(
     );
 }
 
-/// Full-directory `ZahirScan` prompt: whether to turn on `enable_enhance_all` for this root.
-///
-/// Shown in the startup flow as [`crate::layout::setup::StartupPromptPhase::Enhance`]. `selected_index`:
-/// 0 = Yes, 1 = No.
-pub fn render_startup_enhance_all_prompt(f: &mut Frame, selected_index: usize) {
-    render_centered_labeled_options_with_footnote(
-        f,
-        UI_STRINGS.first_run.enhance_prompt_title,
-        &[
-            UI_STRINGS.first_run.enhance_yes,
-            UI_STRINGS.first_run.enhance_no,
-        ],
-        selected_index,
-        UI_STRINGS.first_run.enhance_prompt_footnote,
-    );
-}
-
 /// Prior config for this folder: use cached `ublx.toml` / start clean.
 ///
 /// [`crate::layout::setup::StartupPromptPhase::PreviousSettings`]. `selected_index`: 0 = use saved, 1 = start fresh.

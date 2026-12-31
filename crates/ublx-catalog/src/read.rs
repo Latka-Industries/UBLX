@@ -18,6 +18,9 @@ pub struct EntryRow {
     /// Snapshot `mtime_ns` when loaded for detail (viewer footer). Omitted on list rows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mtime_ns: Option<i64>,
+    /// True when the snapshot row has non-empty `zahir_json`.
+    #[serde(default)]
+    pub has_zahir: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zahir: Option<serde_json::Value>,
 }
@@ -239,7 +242,15 @@ pub fn list_lens_entries(conn: &Connection, lens: &str) -> Result<Vec<EntryRow>,
     let Some(lens_id) = lens_id else {
         return Err(CatalogNotFound::lens(lens).into());
     };
-    let mut stmt = conn.prepare(UblxDbStatements::SELECT_LENS_ROWS_FOR_TUI)?;
+    let mut stmt = conn.prepare(
+        "SELECT p.path, COALESCE(s.category, ''), COALESCE(s.size, 0),
+                CASE WHEN s.zahir_json IS NOT NULL AND s.zahir_json != '' THEN 1 ELSE 0 END
+         FROM lens_path lp
+         JOIN path p ON lp.path_id = p.id
+         LEFT JOIN snapshot s ON s.path = p.path
+         WHERE lp.lens_id = ?1
+         ORDER BY lp.position",
+    )?;
     Ok(stmt
         .query_map(rusqlite::params![lens_id], entry_from_row)?
         .collect::<Result<Vec<_>, _>>()?)
@@ -289,7 +300,9 @@ pub fn entry_detail(
     include_zahir: bool,
 ) -> Result<EntryRow, anyhow::Error> {
     let mut stmt =
-        conn.prepare("SELECT path, COALESCE(category, ''), size FROM snapshot WHERE path = ?1")?;
+        conn.prepare(
+            "SELECT path, COALESCE(category, ''), size, CASE WHEN zahir_json IS NOT NULL AND zahir_json != '' THEN 1 ELSE 0 END FROM snapshot WHERE path = ?1",
+        )?;
     let mut row = stmt
         .query_row(rusqlite::params![path], entry_from_row)
         .map_err(|_| CatalogNotFound::path(path))?;
@@ -429,7 +442,9 @@ fn fetch_snapshot_rows(
     let order = snapshot_list_order(filter);
     let (sql, params) = match window {
         None => (
-            format!("SELECT path, category, size FROM snapshot {where_sql} {order}"),
+            format!(
+                "SELECT path, category, size, CASE WHEN zahir_json IS NOT NULL AND zahir_json != '' THEN 1 ELSE 0 END FROM snapshot {where_sql} {order}"
+            ),
             bind_values(&bind),
         ),
         Some(w) => {
@@ -442,7 +457,7 @@ fn fetch_snapshot_rows(
             ));
             (
                 format!(
-                    "SELECT path, category, size FROM snapshot {where_sql} {order} LIMIT ? OFFSET ?"
+                    "SELECT path, category, size, CASE WHEN zahir_json IS NOT NULL AND zahir_json != '' THEN 1 ELSE 0 END FROM snapshot {where_sql} {order} LIMIT ? OFFSET ?"
                 ),
                 params,
             )
@@ -472,11 +487,13 @@ fn like_contains_pattern(needle: &str) -> String {
 
 fn entry_from_row(row: &Row<'_>) -> rusqlite::Result<EntryRow> {
     let size: i64 = row.get(2)?;
+    let has_zahir = row.get::<_, i64>(3).unwrap_or(0) != 0;
     Ok(EntryRow {
         path: row.get(0)?,
         category: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
         size: size.max(0).cast_unsigned(),
         mtime_ns: None,
+        has_zahir,
         zahir: None,
     })
 }
@@ -521,14 +538,15 @@ mod tests {
             "CREATE TABLE snapshot (
                 path TEXT PRIMARY KEY,
                 category TEXT,
-                size INTEGER NOT NULL DEFAULT 0
+                size INTEGER NOT NULL DEFAULT 0,
+                zahir_json TEXT
             );
-            INSERT INTO snapshot (path, category, size) VALUES
-                ('a.rs', 'Code', 10),
-                ('b.rs', 'Code', 20),
-                ('c.md', 'Markdown', 5),
-                ('dir/x_%y.rs', 'Code', 30),
-                ('z.txt', 'Text', 100);",
+            INSERT INTO snapshot (path, category, size, zahir_json) VALUES
+                ('a.rs', 'Code', 10, ''),
+                ('b.rs', 'Code', 20, '{\"ok\":true}'),
+                ('c.md', 'Markdown', 5, ''),
+                ('dir/x_%y.rs', 'Code', 30, ''),
+                ('z.txt', 'Text', 100, '');",
         )
         .unwrap();
         conn
@@ -582,6 +600,17 @@ mod tests {
         .unwrap();
         assert_eq!(page.total, 1);
         assert_eq!(page.entries[0].path, "b.rs");
+        assert!(page.entries[0].has_zahir);
+    }
+
+    #[test]
+    fn list_entries_reports_whether_zahir_exists() {
+        let conn = mem_snapshot();
+        let rows = list_entries(&conn, &EntryListFilter::default()).unwrap();
+        let a = rows.iter().find(|r| r.path == "a.rs").unwrap();
+        let b = rows.iter().find(|r| r.path == "b.rs").unwrap();
+        assert!(!a.has_zahir);
+        assert!(b.has_zahir);
     }
 
     #[test]

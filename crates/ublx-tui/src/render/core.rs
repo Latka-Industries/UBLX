@@ -108,9 +108,6 @@ pub fn draw_ublx_frame(
             layout::setup::StartupPromptPhase::PreviousSettings { selected_index } => {
                 overlays::popup::render_startup_previous_settings_prompt(f, *selected_index);
             }
-            layout::setup::StartupPromptPhase::Enhance { selected_index } => {
-                overlays::popup::render_startup_enhance_all_prompt(f, *selected_index);
-            }
         }
     }
 }

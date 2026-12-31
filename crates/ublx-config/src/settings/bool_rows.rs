@@ -5,24 +5,20 @@ use std::borrow::Cow;
 use crate::SettingsConfigScope;
 use crate::UblxOverlay;
 
-/// Maps Settings left-pane row index → [`crate::UblxOverlay`] bool field. Global row 5 is
-/// `run_snapshot_on_startup` (after `ask_enhance_on_new_root`); local row 4 is `run_snapshot_on_startup` (no `ask_enhance` row).
+/// Maps Settings left-pane row index → [`crate::UblxOverlay`] bool field.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SettingsBoolKey {
     ShowHiddenFiles,
     Hash,
     FollowLinks,
-    EnableEnhanceAll,
-    AskEnhanceOnNewRoot,
     RunSnapshotOnStartup,
 }
 
-/// Shared Global/Local prefix; Global then adds `ask_enhance_on_new_root`, then both end with `run_snapshot_on_startup`.
-const SHARED_BOOL_KEYS: [SettingsBoolKey; 4] = [
+/// Shared Global/Local prefix; both end with `run_snapshot_on_startup`.
+const SHARED_BOOL_KEYS: [SettingsBoolKey; 3] = [
     SettingsBoolKey::ShowHiddenFiles,
     SettingsBoolKey::Hash,
     SettingsBoolKey::FollowLinks,
-    SettingsBoolKey::EnableEnhanceAll,
 ];
 
 impl SettingsBoolKey {
@@ -33,8 +29,6 @@ impl SettingsBoolKey {
             Self::ShowHiddenFiles => "show_hidden_files",
             Self::Hash => "hash",
             Self::FollowLinks => "follow_links",
-            Self::EnableEnhanceAll => "enable_enhance_all",
-            Self::AskEnhanceOnNewRoot => "ask_enhance_on_new_root",
             Self::RunSnapshotOnStartup => "run_snapshot_on_startup",
         }
     }
@@ -42,20 +36,15 @@ impl SettingsBoolKey {
     /// Keys marked with `*` in Settings — applied on the next snapshot, not immediately.
     #[must_use]
     pub const fn affects_next_snapshot(self) -> bool {
-        matches!(
-            self,
-            Self::ShowHiddenFiles | Self::Hash | Self::FollowLinks | Self::EnableEnhanceAll
-        )
+        matches!(self, Self::ShowHiddenFiles | Self::Hash | Self::FollowLinks)
     }
 
     /// Effective value when the overlay omits this key.
     #[must_use]
     pub const fn default_when_missing(self) -> bool {
         match self {
-            Self::AskEnhanceOnNewRoot | Self::RunSnapshotOnStartup => true,
-            Self::ShowHiddenFiles | Self::Hash | Self::FollowLinks | Self::EnableEnhanceAll => {
-                false
-            }
+            Self::RunSnapshotOnStartup => true,
+            Self::ShowHiddenFiles | Self::Hash | Self::FollowLinks => false,
         }
     }
 
@@ -64,8 +53,6 @@ impl SettingsBoolKey {
             Self::ShowHiddenFiles => overlay.show_hidden_files,
             Self::Hash => overlay.hash,
             Self::FollowLinks => overlay.follow_links,
-            Self::EnableEnhanceAll => overlay.enable_enhance_all,
-            Self::AskEnhanceOnNewRoot => overlay.ask_enhance_on_new_root,
             Self::RunSnapshotOnStartup => overlay.run_snapshot_on_startup,
         }
     }
@@ -75,8 +62,6 @@ impl SettingsBoolKey {
             Self::ShowHiddenFiles => overlay.show_hidden_files = Some(v),
             Self::Hash => overlay.hash = Some(v),
             Self::FollowLinks => overlay.follow_links = Some(v),
-            Self::EnableEnhanceAll => overlay.enable_enhance_all = Some(v),
-            Self::AskEnhanceOnNewRoot => overlay.ask_enhance_on_new_root = Some(v),
             Self::RunSnapshotOnStartup => overlay.run_snapshot_on_startup = Some(v),
         }
     }
@@ -88,12 +73,7 @@ pub fn bool_key(scope: SettingsConfigScope, idx: usize) -> Option<SettingsBoolKe
         return Some(key);
     }
     match scope {
-        SettingsConfigScope::Global => match idx {
-            4 => Some(SettingsBoolKey::AskEnhanceOnNewRoot),
-            5 => Some(SettingsBoolKey::RunSnapshotOnStartup),
-            _ => None,
-        },
-        SettingsConfigScope::Local => {
+        SettingsConfigScope::Global | SettingsConfigScope::Local => {
             (idx == SHARED_BOOL_KEYS.len()).then_some(SettingsBoolKey::RunSnapshotOnStartup)
         }
     }
@@ -108,12 +88,11 @@ pub fn local_bool_is_explicit(local: Option<&UblxOverlay>, idx: usize) -> bool {
     bool_key(SettingsConfigScope::Local, idx).is_some_and(|key| key.overlay_opt(l).is_some())
 }
 
-/// Number of bool rows for the active scope (global: `ask_enhance_on_new_root` then `run_snapshot_on_startup`).
+/// Number of bool rows for the active scope.
 #[must_use]
 pub fn bool_row_count(scope: SettingsConfigScope) -> usize {
     match scope {
-        SettingsConfigScope::Global => SHARED_BOOL_KEYS.len() + 2,
-        SettingsConfigScope::Local => SHARED_BOOL_KEYS.len() + 1,
+        SettingsConfigScope::Global | SettingsConfigScope::Local => SHARED_BOOL_KEYS.len() + 1,
     }
 }
 

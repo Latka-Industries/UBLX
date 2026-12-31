@@ -209,9 +209,6 @@ fn qa_menu_enhance_zahir_if_disabled(
     path: &str,
     ublx_opts: &UblxOpts,
 ) {
-    if ublx_opts.enable_enhance_all {
-        return;
-    }
     match modules::enhancer::enhance_single_path(
         &params.dir_to_ublx,
         &params.db_path,

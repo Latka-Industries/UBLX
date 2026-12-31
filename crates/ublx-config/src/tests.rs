@@ -58,7 +58,6 @@ fn ublx_overlay_merge_local_does_not_override_global_only_keys() {
 
     let global = UblxOverlay {
         opacity_format: Some(Osc11BackgroundFormat::Rgba),
-        ask_enhance_on_new_root: Some(true),
         command_mode: Some(CommandModeOverlay {
             leader: Some("a".into()),
         }),
@@ -66,7 +65,6 @@ fn ublx_overlay_merge_local_does_not_override_global_only_keys() {
     };
     let local = UblxOverlay {
         opacity_format: Some(Osc11BackgroundFormat::Hex8),
-        ask_enhance_on_new_root: Some(false),
         command_mode: Some(CommandModeOverlay {
             leader: Some("b".into()),
         }),
@@ -74,7 +72,6 @@ fn ublx_overlay_merge_local_does_not_override_global_only_keys() {
     };
     let m = UblxOverlay::merge(Some(global), Some(local));
     assert_eq!(m.opacity_format, Some(Osc11BackgroundFormat::Rgba));
-    assert_eq!(m.ask_enhance_on_new_root, Some(true));
     assert_eq!(
         m.command_mode.as_ref().and_then(|c| c.leader.as_deref()),
         Some("a")
@@ -101,7 +98,7 @@ fn ublx_overlay_merge_layout() {
 
 #[test]
 fn follow_links_hot_reload_sets_nefax_opts() {
-    let mut opts = opts_with(false, vec![]);
+    let mut opts = opts_with(vec![]);
     assert!(!opts.nefax_opts.follow_links);
     opts.apply_hot_reload_overlay(&UblxOverlay {
         follow_links: Some(true),
@@ -115,7 +112,7 @@ fn follow_links_hot_reload_sets_nefax_opts() {
     assert!(!opts.nefax_opts.follow_links);
 }
 
-fn opts_with(enable_enhance_all: bool, entries: Vec<EnhancePolicyEntry>) -> UblxOpts {
+fn opts_with(entries: Vec<EnhancePolicyEntry>) -> UblxOpts {
     UblxOpts {
         nefax_opts: NefaxOpts::default(),
         zahir_rc: ZahirRC::new(),
@@ -131,9 +128,6 @@ fn opts_with(enable_enhance_all: bool, entries: Vec<EnhancePolicyEntry>) -> Ublx
         bg_opacity: None,
         opacity_format: Osc11BackgroundFormat::default(),
         editor_path: None,
-        enable_enhance_all,
-        ask_enhance_on_new_root: true,
-        enable_enhance_all_cache_before_apply: None,
         with_hash_cache_before_apply: None,
         enhance_policy: entries,
         run_snapshot_on_startup: true,
@@ -143,46 +137,37 @@ fn opts_with(enable_enhance_all: bool, entries: Vec<EnhancePolicyEntry>) -> Ublx
 }
 
 #[test]
-fn manual_overrides_global_on() {
-    let o = opts_with(
-        true,
-        vec![EnhancePolicyEntry {
-            path: "blocked".into(),
-            policy: EnhancePolicy::Manual,
-        }],
-    );
+fn manual_skips_auto_zahir_for_subtree() {
+    let o = opts_with(vec![EnhancePolicyEntry {
+        path: "blocked".into(),
+        policy: EnhancePolicy::Manual,
+    }]);
     assert!(!o.batch_zahir_for_path("blocked/file.txt"));
     assert!(o.batch_zahir_for_path("other/file.txt"));
 }
 
 #[test]
-fn auto_overrides_global_off() {
-    let o = opts_with(
-        false,
-        vec![EnhancePolicyEntry {
-            path: "force".into(),
-            policy: EnhancePolicy::Auto,
-        }],
-    );
+fn auto_allows_built_in_rule_for_subtree() {
+    let o = opts_with(vec![EnhancePolicyEntry {
+        path: "force".into(),
+        policy: EnhancePolicy::Auto,
+    }]);
     assert!(o.batch_zahir_for_path("force/a.rs"));
-    assert!(!o.batch_zahir_for_path("outside/a.rs"));
+    assert!(o.batch_zahir_for_path("outside/a.rs"));
 }
 
 #[test]
 fn longest_prefix_wins() {
-    let o = opts_with(
-        true,
-        vec![
-            EnhancePolicyEntry {
-                path: "a".into(),
-                policy: EnhancePolicy::Manual,
-            },
-            EnhancePolicyEntry {
-                path: "a/b".into(),
-                policy: EnhancePolicy::Auto,
-            },
-        ],
-    );
+    let o = opts_with(vec![
+        EnhancePolicyEntry {
+            path: "a".into(),
+            policy: EnhancePolicy::Manual,
+        },
+        EnhancePolicyEntry {
+            path: "a/b".into(),
+            policy: EnhancePolicy::Auto,
+        },
+    ]);
     assert!(!o.batch_zahir_for_path("a/x"));
     assert!(o.batch_zahir_for_path("a/b/x"));
 }
@@ -269,7 +254,6 @@ fn overlay_backfill_skips_global_only_keys_on_local_scope() {
     let template = default_overlay_for_new_file("default");
     let mut existing = UblxOverlay::default();
     assert!(existing.backfill_missing_from_template(&template, true));
-    assert!(existing.ask_enhance_on_new_root.is_none());
     assert!(existing.opacity_format.is_none());
     assert_eq!(
         existing.typed_column_tables,
@@ -303,11 +287,21 @@ fn settings_typed_column_tables_row_layout_indices() {
 
     assert_eq!(
         typed_column_tables_row_index(SettingsConfigScope::Global),
-        6
+        4
     );
-    assert_eq!(typed_column_tables_row_index(SettingsConfigScope::Local), 5);
-    assert_eq!(bool_row_count(SettingsConfigScope::Global), 6);
-    assert_eq!(bool_row_count(SettingsConfigScope::Local), 5);
+    assert_eq!(typed_column_tables_row_index(SettingsConfigScope::Local), 4);
+    assert_eq!(bool_row_count(SettingsConfigScope::Global), 4);
+    assert_eq!(bool_row_count(SettingsConfigScope::Local), 4);
+}
+
+#[test]
+fn overlay_ignores_removed_enhance_as_setting_keys() {
+    let overlay: UblxOverlay = toml::from_str(
+        "show_hidden_files = true\nenable_enhance_all = true\nask_enhance_on_new_root = false\nhash = false\n",
+    )
+    .expect("legacy Enhance-as-setting keys must not fail config load");
+    assert_eq!(overlay.show_hidden_files, Some(true));
+    assert_eq!(overlay.hash, Some(false));
 }
 
 #[test]

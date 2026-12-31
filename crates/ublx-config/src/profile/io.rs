@@ -39,8 +39,6 @@ pub fn default_overlay_for_new_file(default_theme_display_name: &str) -> UblxOve
         follow_links: Some(false),
         theme: Some(default_theme_display_name.to_string()),
         layout: Some(LayoutOverlay::default()),
-        enable_enhance_all: Some(false),
-        ask_enhance_on_new_root: Some(true),
         run_snapshot_on_startup: Some(true),
         typed_column_tables: Some(ColumnStatsDisplay::default()),
         command_mode: Some(CommandModeOverlay {
@@ -217,19 +215,17 @@ pub fn write_local_theme(paths: &UblxPaths, theme_display_name: &str) {
     }
 }
 
-/// Write `.ublx.toml` in the indexed directory with only [`UblxOverlay::enable_enhance_all`] set
-/// (first-run prompt, `--snapshot-only`, etc.). Visible `ublx.toml` is still read when present.
+/// Write a minimal `.ublx.toml` in the indexed directory (first-run, `--snapshot-only`).
+/// Visible `ublx.toml` is still read when present. Removed Enhance-as-setting keys are not written.
 ///
 /// # Errors
 ///
 /// Returns [`std::io::Error`] if TOML serialization fails or if writing [`UblxPaths::hidden_toml`] fails
 /// (e.g. missing parent directory, permission denied, or disk full).
-pub fn write_local_enhance_only_toml(
-    ublx_paths: &UblxPaths,
-    enable_enhance_all: bool,
-) -> std::io::Result<()> {
+pub fn write_local_snapshot_toml(ublx_paths: &UblxPaths) -> std::io::Result<()> {
     let overlay = UblxOverlay {
-        enable_enhance_all: Some(enable_enhance_all),
+        show_hidden_files: Some(false),
+        hash: Some(false),
         ..Default::default()
     };
     let s = toml::to_string(&overlay).map_err(std::io::Error::other)?;

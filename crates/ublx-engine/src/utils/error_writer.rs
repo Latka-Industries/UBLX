@@ -134,14 +134,6 @@ pub fn exit_cli_usage() -> ! {
     std::process::exit(EXIT_CLI_USAGE)
 }
 
-/// `--enhance-all` only applies with `--snapshot-only` or `--full-snapshot`; otherwise print and exit.
-pub fn exit_if_enhance_all_without_headless(enhance_all: bool, snapshot_headless: bool) {
-    if enhance_all && !snapshot_headless {
-        eprintln!("ublx: --enhance-all requires --snapshot-only or --full-snapshot");
-        exit_cli_usage();
-    }
-}
-
 /// Extension trait so we can call `.iter_failures()` / `.failures()` on [`ZahirResult`]
 pub trait ZahirResultExt {
     fn iter_failures(&self) -> impl Iterator<Item = (&String, &String)>;

@@ -79,13 +79,7 @@ pub(crate) fn directory_tree_policy_line(ublx_opts: &UblxOpts, rel_path: &str) -
     let value = match ublx_opts.matching_enhance_policy(rel_path) {
         Some(EnhancePolicy::Auto) => UI_STRINGS.pane.directory_policy_auto,
         Some(EnhancePolicy::Manual) => UI_STRINGS.pane.directory_policy_manual,
-        None => {
-            if ublx_opts.enable_enhance_all {
-                UI_STRINGS.pane.directory_policy_inherit_auto
-            } else {
-                UI_STRINGS.pane.directory_policy_inherit_manual
-            }
-        }
+        None => UI_STRINGS.pane.directory_policy_inherit_auto,
     };
     format!("{label}: {value}")
 }
@@ -130,7 +124,6 @@ struct NonDirectoryPaneInputs<'a> {
     size: u64,
     full_path: PathBuf,
     viewer_mtime_ns: Option<i64>,
-    enable_enhance_all: bool,
 }
 
 /// Arguments for [`build_non_directory_right_pane_inner`].
@@ -141,7 +134,6 @@ pub struct NonDirectoryRightPaneBuild<'a> {
     pub size: u64,
     pub full_path: &'a Path,
     pub viewer_mtime_ns: Option<i64>,
-    pub enable_enhance_all: bool,
     pub disk_cache_hint: Option<&'a ViewerDiskContentCache>,
 }
 
@@ -212,7 +204,6 @@ fn resolve_viewer_disk_payload(
 
 pub(crate) fn zahir_derived_pane_fields(
     zahir_json: &str,
-    enable_enhance_all: bool,
 ) -> (
     String,
     Vec<crate::render::templates::TemplateView>,
@@ -221,7 +212,7 @@ pub(crate) fn zahir_derived_pane_fields(
     bool,
 ) {
     if zahir_json.is_empty() {
-        return (String::new(), Vec::new(), None, None, !enable_enhance_all);
+        return (String::new(), Vec::new(), None, None, true);
     }
     match serde_json::from_str::<Value>(zahir_json) {
         Ok(v) => {
@@ -246,12 +237,10 @@ pub fn build_non_directory_right_pane_inner(
         size,
         full_path,
         viewer_mtime_ns,
-        enable_enhance_all,
         disk_cache_hint,
     } = input;
     let size = *size;
     let viewer_mtime_ns = *viewer_mtime_ns;
-    let enable_enhance_all = *enable_enhance_all;
 
     let viewer_zahir_type = file_type_from_metadata_name(category)
         .or_else(|| path_is_tet_file(full_path).then_some(ZahirFT::Tetration));
@@ -274,7 +263,7 @@ pub fn build_non_directory_right_pane_inner(
     let zahir_json = zahir_json_string_for_path(db_path_ref, path);
 
     let (templates, template_views, metadata, writing, viewer_offer_enhance_zahir) =
-        zahir_derived_pane_fields(&zahir_json, enable_enhance_all);
+        zahir_derived_pane_fields(&zahir_json);
 
     let content = RightPaneContent {
         templates,
@@ -314,7 +303,6 @@ fn resolve_non_directory_right_pane(
         size,
         full_path,
         viewer_mtime_ns,
-        enable_enhance_all,
     } = inputs;
     if full_path.is_dir() {
         let tree_str = tree_for_path(state_mut, path, &full_path);
@@ -326,7 +314,6 @@ fn resolve_non_directory_right_pane(
                 size,
                 full_path,
                 viewer_mtime_ns,
-                enable_enhance_all,
                 ublx_opts,
             };
             return right_pane_from_zarr_tree_and_zahir(tree_str, &zahir_json, &view);
@@ -351,7 +338,6 @@ fn resolve_non_directory_right_pane(
         size,
         full_path: &full_path,
         viewer_mtime_ns,
-        enable_enhance_all,
         disk_cache_hint: hint,
     });
     if let Some(c) = new_cache {
@@ -410,7 +396,6 @@ pub fn resolve_right_pane_content(
                     size: *size,
                     full_path,
                     viewer_mtime_ns,
-                    enable_enhance_all: ublx_opts.enable_enhance_all,
                 },
                 ublx_opts,
             )

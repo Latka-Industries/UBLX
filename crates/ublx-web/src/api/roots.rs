@@ -48,12 +48,8 @@ pub(crate) async fn switch_root(dir: &str) -> Result<CurrentRoot, String> {
     put_json("/roots/current", &Body { dir }).await
 }
 
-pub(crate) async fn post_snapshot(enhance_all: bool) -> Result<SnapshotStatus, String> {
-    #[derive(Serialize)]
-    struct Body {
-        enhance_all: bool,
-    }
-    post_json("/snapshot", &Body { enhance_all }).await
+pub(crate) async fn post_snapshot() -> Result<SnapshotStatus, String> {
+    post_json("/snapshot", &serde_json::json!({})).await
 }
 
 pub(crate) async fn get_snapshot_status() -> Result<SnapshotStatus, String> {

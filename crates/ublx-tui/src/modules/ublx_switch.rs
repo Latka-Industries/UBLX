@@ -8,7 +8,7 @@ use crate::config::{
     UblxOpts, UblxOptsForDirExtras, UblxPaths, all_indexed_roots_alphabetical,
     ensure_global_config_quiet, record_prior_root_selected, record_ublx_session_open,
 };
-use crate::engine::{db_ops, orchestrator};
+use crate::engine::db_ops;
 use crate::handlers;
 use crate::layout::setup::{self, UblxState, UblxSwitchPickerState};
 use crate::themes;
@@ -140,7 +140,7 @@ pub fn perform_session_switch<'a>(
     }
 
     let config_reload_rx = Some(handlers::spawn_config_watcher(&dir));
-    let pending_force_full_enhance_toast = orchestrator::should_force_full_zahir(ublx_opts);
+    let pending_force_full_enhance_toast = false;
     let _ = record_ublx_session_open(&dir);
 
     let (right_pane_tx, right_pane_rx) =

@@ -51,17 +51,14 @@ fn category_for_path<'a>(
     None
 }
 
-/// True when the bulk menu should show **Enhance with `ZahirScan`** (non-directory rows with empty `zahir_json`, `enable_enhance_all` off).
+/// True when the bulk menu should show **Enhance with `ZahirScan`** (non-directory rows with empty `zahir_json`).
 fn bulk_zahir_row_visible(
     view: &ViewData,
     all_rows: Option<&[TuiRow]>,
     selected: &HashSet<String>,
     db_path: &std::path::Path,
-    ublx_opts: &UblxOpts,
+    _ublx_opts: &UblxOpts,
 ) -> bool {
-    if ublx_opts.enable_enhance_all {
-        return false;
-    }
     for i in 0..view.content_len {
         let Some(row) = view.row_at(i, all_rows) else {
             continue;
@@ -150,9 +147,6 @@ fn run_bulk_enhance_zahir(
     ublx_opts: &UblxOpts,
     paths: &[String],
 ) {
-    if ublx_opts.enable_enhance_all {
-        return;
-    }
     let mut ok = 0usize;
     let mut failed = 0usize;
     for path in paths {

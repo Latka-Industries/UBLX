@@ -143,7 +143,7 @@ pub fn run(args: &ServeCli, mount: StaticMount) -> Result<(), anyhow::Error> {
     }));
 
     if missing {
-        begin_snapshot_job(&state, false).map_err(|e| anyhow::anyhow!("{e}"))?;
+        begin_snapshot_job(&state).map_err(|e| anyhow::anyhow!("{e}"))?;
     }
 
     let api = Router::new()

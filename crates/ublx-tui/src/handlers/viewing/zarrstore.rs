@@ -18,7 +18,6 @@ pub struct ZarrStoreRightPaneView<'a> {
     pub size: u64,
     pub full_path: std::path::PathBuf,
     pub viewer_mtime_ns: Option<i64>,
-    pub enable_enhance_all: bool,
     pub ublx_opts: &'a UblxOpts,
 }
 
@@ -30,7 +29,6 @@ pub struct ZarrStoreRightPaneBuild<'a> {
     pub size: u64,
     pub full_path: &'a Path,
     pub viewer_mtime_ns: Option<i64>,
-    pub enable_enhance_all: bool,
     pub ublx_opts: &'a UblxOpts,
 }
 
@@ -43,7 +41,6 @@ impl<'a> ZarrStoreRightPaneBuild<'a> {
             size: self.size,
             full_path: self.full_path.to_path_buf(),
             viewer_mtime_ns: self.viewer_mtime_ns,
-            enable_enhance_all: self.enable_enhance_all,
             ublx_opts: self.ublx_opts,
         }
     }
@@ -73,7 +70,7 @@ pub(crate) fn right_pane_from_zarr_tree_and_zahir(
     view: &ZarrStoreRightPaneView<'_>,
 ) -> RightPaneContent {
     let (templates, template_views, metadata, writing, offer_zahir) =
-        zahir_derived_pane_fields(zahir_json, view.enable_enhance_all);
+        zahir_derived_pane_fields(zahir_json);
     let policy_line = Some(directory_tree_policy_line(view.ublx_opts, view.path));
     RightPaneContent {
         templates,

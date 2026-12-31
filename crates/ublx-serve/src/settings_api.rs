@@ -77,8 +77,6 @@ pub struct SettingsPatch {
     pub show_hidden_files: Option<bool>,
     pub hash: Option<bool>,
     pub follow_links: Option<bool>,
-    pub enable_enhance_all: Option<bool>,
-    pub ask_enhance_on_new_root: Option<bool>,
     pub run_snapshot_on_startup: Option<bool>,
     pub theme: Option<String>,
     pub bg_opacity: Option<f32>,
@@ -185,10 +183,6 @@ fn bool_description(key: &str) -> &'static str {
         "hash" => "Compute blake3 content hashes (slower; better change detection / duplicates).",
         "follow_links" => {
             "Follow symbolic links while indexing (nefaxer walk). Off by default; applies on next snapshot. Root path is still canonicalized on open."
-        }
-        "enable_enhance_all" => "Run ZahirScan enrichment during snapshot for paths that need it.",
-        "ask_enhance_on_new_root" => {
-            "On a new root, ask before enhancing all files (global config only)."
         }
         "run_snapshot_on_startup" => "Take a snapshot when UBLX starts on this root.",
         _ => "Settings option.",
@@ -305,10 +299,6 @@ pub fn patch_settings(
     patch: &SettingsPatch,
 ) -> Result<SettingsView, String> {
     let scope = parse_scope(scope_str)?;
-    if scope == SettingsConfigScope::Local && patch.ask_enhance_on_new_root.is_some() {
-        return Err("ask_enhance_on_new_root is global-only".into());
-    }
-
     let paths = UblxPaths::new(dir);
     let toml_path = scope_path(&paths, scope).ok_or_else(|| {
         "could not resolve global config path (home/config dir unavailable)".to_string()
@@ -341,11 +331,6 @@ fn apply_patch(
         (patch.show_hidden_files, SettingsBoolKey::ShowHiddenFiles),
         (patch.hash, SettingsBoolKey::Hash),
         (patch.follow_links, SettingsBoolKey::FollowLinks),
-        (patch.enable_enhance_all, SettingsBoolKey::EnableEnhanceAll),
-        (
-            patch.ask_enhance_on_new_root,
-            SettingsBoolKey::AskEnhanceOnNewRoot,
-        ),
         (
             patch.run_snapshot_on_startup,
             SettingsBoolKey::RunSnapshotOnStartup,

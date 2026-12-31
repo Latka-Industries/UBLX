@@ -19,11 +19,7 @@ use super::error::ApiError;
 use super::state::{AppState, SnapshotLast, SnapshotState, same_dir, with_inner};
 
 #[derive(Debug, Default, Deserialize)]
-pub(super) struct SnapshotBody {
-    /// When true, force full Zahir enhance for this run (same idea as CLI enhance-all).
-    #[serde(default)]
-    enhance_all: bool,
-}
+pub(super) struct SnapshotBody {}
 
 pub(super) async fn get_snapshot(
     State(state): State<AppState>,
@@ -33,10 +29,9 @@ pub(super) async fn get_snapshot(
 
 pub(super) async fn post_snapshot(
     State(state): State<AppState>,
-    body: Option<Json<SnapshotBody>>,
+    _body: Option<Json<SnapshotBody>>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let enhance_all = body.is_some_and(|j| j.0.enhance_all);
-    begin_snapshot_job(&state, enhance_all)?;
+    begin_snapshot_job(&state)?;
     let status = with_inner(&state, |inner| Ok(inner.snapshot.status()))?;
     Ok((StatusCode::ACCEPTED, Json(status)))
 }
@@ -46,7 +41,7 @@ pub(super) async fn post_snapshot(
 /// # Errors
 ///
 /// Returns conflict when a snapshot is already running, or lock failure.
-pub(super) fn begin_snapshot_job(state: &AppState, enhance_all: bool) -> Result<(), ApiError> {
+pub(super) fn begin_snapshot_job(state: &AppState) -> Result<(), ApiError> {
     let dir = with_inner(state, |inner| {
         if inner.snapshot.is_running() {
             return Err(ApiError::conflict("snapshot already running"));
@@ -57,22 +52,18 @@ pub(super) fn begin_snapshot_job(state: &AppState, enhance_all: bool) -> Result<
         Ok(dir)
     })?;
 
-    info!(
-        "serve snapshot started: dir={} enhance_all={enhance_all}",
-        dir.display()
-    );
+    info!("serve snapshot started: dir={}", dir.display());
     let state_bg = Arc::clone(state);
     std::thread::spawn(move || {
-        run_serve_snapshot_job(&state_bg, &dir, enhance_all);
+        run_serve_snapshot_job(&state_bg, &dir);
     });
     Ok(())
 }
 
-fn run_serve_snapshot_job(state: &AppState, dir: &Path, enhance_all: bool) {
+fn run_serve_snapshot_job(state: &AppState, dir: &Path) {
     let db_path = UblxPaths::new(dir).db();
     let (tx, rx) = mpsc::channel();
-    let preserve_enhance = enhance_all.then_some(Some(true));
-    run_snap_pipeline_from_dir_db(dir, &db_path, Some(tx), None, preserve_enhance, None);
+    run_snap_pipeline_from_dir_db(dir, &db_path, Some(tx), None, None);
     let (added, modified, removed) = rx.recv().unwrap_or((0, 0, 0));
     let last = SnapshotLast {
         added,

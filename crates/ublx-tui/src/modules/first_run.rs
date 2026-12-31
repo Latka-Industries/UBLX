@@ -1,5 +1,5 @@
 //! First launch: new per-root DB under `ubli/` — root choice, optional prior-root relaunch,
-//! then saved local/cache settings or `enable_enhance_all` setup.
+//! then saved local/cache settings. Snapshot uses the built-in Zahir run rule.
 
 use std::fs;
 use std::process;
@@ -9,7 +9,7 @@ use super::settings;
 use crate::app::RunUblxParams;
 use crate::config::{
     UblxOpts, UblxOverlay, UblxPaths, prior_indexed_roots_recent, record_prior_root_selected,
-    remember_indexed_root_path, write_local_enhance_only_toml, write_ublx_overlay_at,
+    remember_indexed_root_path, write_local_snapshot_toml, write_ublx_overlay_at,
 };
 use crate::handlers;
 use crate::layout::setup::{StartupPromptPhase, StartupPromptState, UblxState};
@@ -170,30 +170,6 @@ pub fn handle_startup_prompt(
             }
             _ => true,
         },
-        StartupPromptPhase::Enhance { selected_index } => match action {
-            UblxAction::MoveDown => {
-                *selected_index = (*selected_index + 1).min(1);
-                true
-            }
-            UblxAction::MoveUp => {
-                *selected_index = selected_index.saturating_sub(1);
-                true
-            }
-            UblxAction::SearchSubmit => {
-                let enable = *selected_index == 0;
-                finish_enhance_flow(state_mut, params_mut, ublx_opts_mut, enable);
-                true
-            }
-            UblxAction::ConfirmYes => {
-                finish_enhance_flow(state_mut, params_mut, ublx_opts_mut, true);
-                true
-            }
-            UblxAction::ConfirmNo | UblxAction::Quit | UblxAction::SearchClear => {
-                finish_enhance_flow(state_mut, params_mut, ublx_opts_mut, false);
-                true
-            }
-            _ => true,
-        },
     }
 }
 
@@ -202,30 +178,12 @@ fn index_this_directory(
     params_mut: &mut RunUblxParams<'_>,
     ublx_opts_mut: &mut UblxOpts,
 ) {
-    if ublx_opts_mut.ask_enhance_on_new_root {
-        if let Some(sp) = state_mut.startup_prompt.as_mut() {
-            sp.phase = StartupPromptPhase::Enhance { selected_index: 0 };
-        }
-    } else {
-        finish_enhance_flow(
-            state_mut,
-            params_mut,
-            ublx_opts_mut,
-            ublx_opts_mut.enable_enhance_all,
-        );
-    }
-}
-
-fn finish_enhance_flow(
-    state_mut: &mut UblxState,
-    params_mut: &mut RunUblxParams<'_>,
-    ublx_opts_mut: &mut UblxOpts,
-    enable_enhance_all: bool,
-) {
     state_mut.startup_prompt = None;
     let _ = remember_indexed_root_path(&params_mut.dir_to_ublx);
     let paths = UblxPaths::new(&params_mut.dir_to_ublx);
-    if let Err(e) = write_local_enhance_only_toml(&paths, enable_enhance_all) {
+    if paths.toml_path().is_none()
+        && let Err(e) = write_local_snapshot_toml(&paths)
+    {
         log::warn!("write ublx.toml: {e}");
     }
     state_mut.config_written_by_us_at = Some(std::time::Instant::now());

@@ -51,7 +51,7 @@ impl Default for SessionTickFlags {
 pub struct SessionReloadFlags {
     /// After single-file `ZahirScan` enhance, reload snapshot rows from DB on next tick.
     pub snapshot_rows: bool,
-    /// After we show the "enhancing in background" toast for [`crate::engine::orchestrator::should_force_full_zahir`], suppress duplicates until restart.
+    /// After we show the startup Zahir toast, suppress duplicates until restart.
     pub force_full_enhance_toast_shown: bool,
     /// After deleting a file from Duplicates mode, reload duplicate groups from the DB on next tick.
     pub duplicate_groups: bool,
