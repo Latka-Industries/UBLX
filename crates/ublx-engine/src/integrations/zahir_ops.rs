@@ -12,8 +12,18 @@ use zahirscan;
 
 use crate::config::UblxOpts;
 use crate::utils::path_to_slash_string;
+use ublx_catalog::{
+    name_has_suffix_ignore_ascii_case, path_last_segment_has_suffix_ignore_ascii_case,
+    str_contains_ignore_ascii_case,
+};
 
 use super::nefax_ops;
+
+const ZARR_SUFFIX: &str = zahirscan::utils::zarr_paths::ZARR_EXTENSION;
+
+fn is_zarr_store_root_path(path: &str) -> bool {
+    path_last_segment_has_suffix_ignore_ascii_case(path, ZARR_SUFFIX)
+}
 
 pub type ZahirOutputSink = zahirscan::OutputSink;
 pub type ZahirOutputMode = zahirscan::OutputMode;
@@ -144,26 +154,35 @@ pub fn run_zahir_from_stream(
     )
 }
 
-/// Keep only Zarr **store root** paths (drop `…/store.zarr/…` inners). Delegates to zahirscan
-/// [`filter_zarr_input_paths`](zahirscan::utils::zarr_paths::filter_zarr_input_paths).
+/// Keep only Zarr **store root** paths (drop `…/store.zarr/…` inners).
+///
+/// Same shape as zahirscan [`filter_zarr_input_paths`](zahirscan::utils::zarr_paths::filter_zarr_input_paths),
+/// with an ASCII case-insensitive `.zarr` suffix so `store.Zarr` is treated as a store.
 #[must_use]
 pub fn zahir_zarr_path_filter(paths: &[impl AsRef<Path>]) -> Vec<String> {
-    let path_strings: Vec<String> = paths
+    paths
         .iter()
         .map(|p| p.as_ref().to_string_lossy().into_owned())
-        .collect();
-    zahirscan::utils::zarr_paths::filter_zarr_input_paths(path_strings)
+        .filter(|p| {
+            if !str_contains_ignore_ascii_case(p, ZARR_SUFFIX) {
+                return true;
+            }
+            is_zarr_store_root_path(p)
+        })
+        .collect()
 }
 
 /// Filesystem path collapsed to the Zarr store root (directory whose name ends with `.zarr`), if any
 /// prefix of `path` is such a store; otherwise `None`.
 #[must_use]
 pub fn zarr_collapse_to_store_root_path(path: &Path) -> Option<PathBuf> {
-    let ext = zahirscan::utils::zarr_paths::ZARR_EXTENSION;
     let mut acc = PathBuf::new();
     for c in path.components() {
         acc.push(c);
-        if c.as_os_str().to_str().is_some_and(|s| s.ends_with(ext)) {
+        if c.as_os_str()
+            .to_str()
+            .is_some_and(|s| name_has_suffix_ignore_ascii_case(s, ZARR_SUFFIX))
+        {
             return Some(acc);
         }
     }
@@ -181,15 +200,15 @@ pub fn zarr_collapse_to_store_root_path_or_same(path: &Path) -> PathBuf {
 #[must_use]
 fn zarr_store_root_path_str(s: &str) -> Option<String> {
     let t = s.trim().trim_end_matches(['/', '\\']);
-    if !t.contains(zahirscan::utils::zarr_paths::ZARR_EXTENSION) {
+    if !str_contains_ignore_ascii_case(t, ZARR_SUFFIX) {
         return None;
     }
-    if zahirscan::utils::zarr_paths::is_zarr_store_root_path(t) {
+    if is_zarr_store_root_path(t) {
         return Some(t.replace('\\', "/"));
     }
     let parts: Vec<&str> = t.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
     for i in 0..parts.len() {
-        if parts[i].ends_with(zahirscan::utils::zarr_paths::ZARR_EXTENSION) {
+        if name_has_suffix_ignore_ascii_case(parts[i], ZARR_SUFFIX) {
             return Some(parts[..=i].join("/"));
         }
     }
@@ -207,7 +226,7 @@ fn merge_nefax_path_meta(into: &mut nefax_ops::NefaxPathMeta, add: &nefax_ops::N
 #[must_use]
 pub fn is_zarr_store_root_rel_path(path: &Path) -> bool {
     let s = path_to_slash_string(path);
-    zahirscan::utils::zarr_paths::is_zarr_store_root_path(s.trim().trim_end_matches(['/', '\\']))
+    is_zarr_store_root_path(s.trim().trim_end_matches(['/', '\\']))
 }
 
 /// Collapse Nefax entries so only one row per Zarr store root is kept (inners under `name.zarr/` are

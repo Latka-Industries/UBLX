@@ -22,7 +22,7 @@ struct Dist;
 pub fn embedded_assets() -> HashMap<String, Vec<u8>> {
     let mut map = HashMap::new();
     for path in Dist::iter() {
-        if path.ends_with(".d.ts") {
+        if ublx_catalog::name_has_suffix_ignore_ascii_case(path.as_ref(), ".d.ts") {
             continue;
         }
         let Some(file) = Dist::get(path.as_ref()) else {

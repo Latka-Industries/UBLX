@@ -27,8 +27,10 @@ pub use paths::{
 };
 pub use settings::UblxSettings;
 pub use util::{
-    canonicalize_dir_to_ublx, expand_home_dir_arg, get_created_ns, normalize_snapshot_rel_path_str,
-    snapshot_rel_path_buf, try_validate_dir,
+    canonicalize_dir_to_ublx, expand_home_dir_arg, get_created_ns,
+    name_has_suffix_ignore_ascii_case, normalize_snapshot_rel_path_str,
+    path_last_segment_has_suffix_ignore_ascii_case, snapshot_rel_path_buf,
+    str_contains_ignore_ascii_case, try_validate_dir,
 };
 pub use zahir::{
     ZahirFT, ZahirOutput, ZahirResult, file_type_from_metadata_name, get_zahir_output_by_path,
